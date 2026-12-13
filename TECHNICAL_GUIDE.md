@@ -207,9 +207,16 @@ estimate near the VAD boundary, not from manual phoneme alignment:
 | First audible PCM received by the bridge | 718 / 913 ms | 702 / 839 ms |
 
 Within the after replay, first English preceded its own serial transcript by 160 ms median
-(303 ms p95). All 62 final English transcripts matched between runs. No voice setting changed;
-the PCM variation is not a measured playback improvement. This clean Scripture recording does
-not represent church acoustics, Wi-Fi, long uninterrupted speech, or iPhone and Android playback.
+(303 ms p95). A separate 21-turn comparison used Mandarin John 3 mixed with
+[recorded café ambience](https://commons.wikimedia.org/wiki/File:Cafe_ambiance.ogg) and
+[ASCEND](https://huggingface.co/datasets/CAiRE/ASCEND) Mandarin and code-switched clips. In that
+smaller replay, caption p50 improved from 803 to 651 ms, but p95 rose from 1,474 to 1,768 ms.
+Every early caption still beat its own serial transcript by at least 67 ms in the after run.
+
+Across both replays, caption p50/p95 went from 814/1,267 ms to 639/791 ms. All 83 final English
+transcripts matched. No voice setting changed; PCM timing variation is not a measured playback
+improvement. These loopback replays do not establish church acoustics, Wi-Fi, long uninterrupted
+speech, or iPhone and Android playback.
 
 ### Captions over the slides
 
