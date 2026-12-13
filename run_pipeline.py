@@ -24,6 +24,13 @@ clip ("wires, wires, wires, wires, ..."), and that gets translated and spoken ov
 sermon. Whisper's own tell for this is how well the text compresses, and the pipeline throws
 the transcription away before the translator ever sees it.
 
+Fourth patch, for captions that lag or never come: bridge.py turns reopening off with
+--speculative_reopen_ms 0 --unanswered_reopen_ms 0, but the VAD pads each segment, so the next
+one starts at or before the last one's end, the gap measures 0 ms, and 0 <= 0 reopens anyway.
+Every reopen cancels the translation being written and starts over on the longer sentence: on
+13 Dec, 20 of 42 sentences were thrown away like that, and a caption came only once the
+preacher paused longer than the translator took. A window of 0 now means never.
+
 Piper is added here as a third voice, the same way: the registry, the parser's choices and
 the handler module all live in this repo rather than in the installed package, so nothing
 upstream has to know about it. piper_handler.py says why it is worth having.
@@ -39,6 +46,7 @@ from dataclasses import dataclass, field
 from speech_to_speech.arguments_classes.module_arguments import ModuleArguments
 from speech_to_speech.backend_registry import TTS_BACKENDS, BackendSpec, _simple_handler_factory
 from speech_to_speech.STT.base_stt_handler import BaseSTTHandler
+from speech_to_speech.VAD.vad_handler import VADHandler
 from speech_to_speech.TTS import kokoro_handler
 from speech_to_speech.cli import main
 from mlx_audio.stt.models.whisper import whisper as mlx_whisper
@@ -126,6 +134,17 @@ def should_emit_output(self, output):
 
 
 BaseSTTHandler.should_emit_output = should_emit_output
+
+
+_should_reopen = VADHandler._should_reopen_current_turn
+
+
+def should_reopen_current_turn(self, audio_start_ms):
+    """No window, no reopening: see the fourth patch above."""
+    return self.unanswered_reopen_ms > 0 and _should_reopen(self, audio_start_ms)
+
+
+VADHandler._should_reopen_current_turn = should_reopen_current_turn
 
 
 @dataclass

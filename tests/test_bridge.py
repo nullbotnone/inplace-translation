@@ -855,6 +855,7 @@ for name in ("speech_to_speech", "speech_to_speech.TTS", "speech_to_speech.TTS.k
              "speech_to_speech.cli", "speech_to_speech.STT", "speech_to_speech.STT.base_stt_handler",
              "speech_to_speech.backend_registry", "speech_to_speech.arguments_classes",
              "speech_to_speech.arguments_classes.module_arguments",
+             "speech_to_speech.VAD", "speech_to_speech.VAD.vad_handler",
              "mlx_audio", "mlx_audio.stt", "mlx_audio.stt.models",
              "mlx_audio.stt.models.whisper", "mlx_audio.stt.models.whisper.whisper"):
     sys.modules.setdefault(name, types.ModuleType(name))
@@ -887,7 +888,18 @@ stt_mod = sys.modules["speech_to_speech.STT.base_stt_handler"]
 stt_mod.BaseSTTHandler = type("BaseSTTHandler", (), {
     "should_emit_output": lambda self, output: True,
     "before_emit_output": lambda self, output: self.marked.append(output)})
+# the real check, reduced to what matters here: the padded next segment starts at or before
+# the last one ended, so the gap is 0 ms and "0 <= window" holds even for a window of 0
+sys.modules["speech_to_speech.VAD.vad_handler"].VADHandler = type("VADHandler", (), {
+    "_should_reopen_current_turn": lambda self, audio_start_ms: 0 <= self.unanswered_reopen_ms})
 import run_pipeline
+
+vad = sys.modules["speech_to_speech.VAD.vad_handler"].VADHandler()
+vad.unanswered_reopen_ms = 0
+assert not vad._should_reopen_current_turn(990), \
+    "a reopen window of 0 still reopened the turn, cancelling the translation being written"
+vad.unanswered_reopen_ms = 7000
+assert vad._should_reopen_current_turn(990), "a real reopen window stopped working"
 
 assert not sys.modules["speech_to_speech.TTS.kokoro_handler"].WHISPER_LANGUAGE_TO_KOKORO_LANG, \
     "the voice would follow the language the mic heard, not the one it is speaking"
