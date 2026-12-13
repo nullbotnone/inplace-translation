@@ -4,6 +4,15 @@
 set -eo pipefail
 cd "$(dirname "$0")"
 
+# launchd already writes everything to sermon.log; a run from Terminal or the .command shows
+# it in the window, so copy it to the same file. -i: Ctrl-C must not kill tee before the
+# shutdown messages. Unbuffered, or the pipeline's lines reach the file minutes late.
+if [ -t 1 ]; then
+    exec > >(tee -ia sermon.log) 2>&1
+    export PYTHONUNBUFFERED=1
+    echo "=== started $(date '+%Y-%m-%d %H:%M:%S') ==="
+fi
+
 # These two failures are otherwise a bash error or a Python traceback in sermon.log,
 # which is no help to whoever is standing at the Mac ten minutes before the service.
 if [ ! -f .venv/bin/activate ]; then
