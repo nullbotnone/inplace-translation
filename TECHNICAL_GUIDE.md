@@ -207,19 +207,16 @@ losing its beginning.
      Listeners card, which floats the captions straight away (its **Show original** box
      applies to them too). That window closes with the console tab, so leave the console open.
      The card also shows the caption address for another computer.
-   - on another computer: **http://&lt;this Mac's address&gt;:8000/captions**, the same address
-     as the listener QR code. The browser only allows floating windows on a secure origin, and a
-     plain local address is not one, so do this once per browser: open
-     `chrome://flags/#unsafely-treat-insecure-origin-as-secure` (`edge://flags/...` in Edge),
-     add `http://<this Mac's address>:8000`, set it to **Enabled**, and relaunch. Type the
-     address with dots, exactly as the caption page's address bar shows it. After the relaunch
-     Chrome shows a yellow "unsupported command-line flag" bar on every start; that only
-     means the flag is on, and you can close it.
+   - on another computer: **http://&lt;this Mac's address&gt;:8000/captions** shows the
+     captions in the tab, but cannot float them. The browser only allows floating windows on
+     a secure origin. The `chrome://flags/#unsafely-treat-insecure-origin-as-secure` exception
+     no longer helps: Chrome (seen in version 159) opens the window and closes it at once, and
+     the page then says so. Make the tab fullscreen on the projector instead, or run the
+     slideshow from this Mac.
 2. Click **Float captions** and drag the strip to the bottom of the projector screen.
 3. Start the slideshow. The window stays on top. Closing it puts the captions back in the tab.
 
-The Mac's address must not change between Sundays for the flag to keep working; reserve it in
-the router if it does. The floating window is opaque and has a thin title bar; that is the
+The floating window is opaque and has a thin title bar; that is the
 browser's, not this page's. Firefox and Safari do not support it.
 
 Settings are stored in `config.json` next to the script. You can edit that file instead if you

@@ -93,12 +93,12 @@
 
   // Document Picture-in-Picture: a window that stays above everything, a fullscreen
   // slideshow included, on macOS and Windows. Chrome and Edge only, and only on a secure
-  // origin -- localhost, or an address allowed in chrome://flags (see the technical guide).
+  // origin. In practice that means localhost: see the technical guide.
   if (!("documentPictureInPicture" in window)) {
     $("float").disabled = true;
     $("hint").textContent = window.isSecureContext
       ? "Floating needs Chrome or Edge. · 悬浮字幕需要 Chrome 或 Edge 浏览器。"
-      : "Floating needs localhost or a chrome://flags exception; see the technical guide. · 需在 chrome://flags 中允许此地址，见技术指南。";
+      : "Floating only works on the translation Mac: use Pop out captions in its console. · 悬浮字幕只能在翻译电脑上使用：请在控制台点“弹出字幕”。";
   }
   $("float").onclick = async () => {
     // As wide as Chrome allows, which is 80% of the screen it opens on: a strip across the
@@ -111,8 +111,13 @@
     $("bar").hidden = true;
     fit();   // the size set for the tab would overflow a 180px strip until the next line
     pip.addEventListener("resize", fit);
+    const opened = Date.now();
     pip.addEventListener("pagehide", () => {
       document.body.append(cap); $("bar").hidden = false; fit();
+      // Chrome opens and at once closes the window on an address allowed only through
+      // chrome://flags: the flag makes the page secure, but not enough for this window.
+      if (Date.now() - opened < 1000) $("hint").textContent =
+        "Chrome closed the floating window: it only stays open on localhost. Use Pop out captions in the console on the translation Mac. · Chrome 只允许在 localhost 上悬浮字幕，请在翻译电脑的控制台点“弹出字幕”。";
     });
   };
 </script>
