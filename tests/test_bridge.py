@@ -51,6 +51,30 @@ bridge.say_at = real_say_at
 assert bridge.out_q.get_nowait() == b"\1\2\3\4", "a turn should arrive whole, not gust by gust"
 assert bridge.out_q.empty(), "audio for an unfinished turn should still be held"
 
+# a line already in the caption language gets no translation, so the projector shows it as heard
+assert bridge.in_language("Amen. Turn to John 3:16.", "en")
+assert not bridge.in_language("我们翻到约翰福音3章16节", "en")
+assert bridge.in_language("我们一起翻到John 3:16", "zh")
+assert not bridge.in_language("...", "en") and not bridge.in_language("Amen", "zh")
+p_echo = bridge.Pipeline()
+p_echo.cfg = {**p_echo.cfg, "target": "en"}
+p_echo.ws = [json.dumps(e) for e in (
+    {"type": "conversation.item.input_audio_transcription.completed", "transcript": "Amen."},
+    {"type": "response.output_audio_transcript.done", "transcript": "Amen."},   # an echo
+    {"type": "conversation.item.input_audio_transcription.completed", "transcript": "阿们"},
+    {"type": "response.output_audio_transcript.done", "transcript": "Amen."},
+)]
+with bridge.subs.subscribe() as q:
+    real_say_at, bridge.say_at = bridge.say_at, lambda *a: None
+    p_echo._read_ws()
+    bridge.say_at = real_say_at
+    shown = []
+    while not q.empty():
+        item = q.get_nowait()
+        if item.startswith(b"event: caption"):
+            shown.append(json.loads(item.split(b"data: ")[1])["text"])
+assert shown == ["Amen.", "Amen."], f"English heard should caption once, Chinese once: {shown}"
+
 # a pipeline that hangs up -- it exited, or it was another copy on :8765 this bridge had
 # attached to -- must not leave the console saying "translating" over a dead socket
 p_dead = bridge.Pipeline()

@@ -452,6 +452,26 @@ def same_turn(was, now):
         None, was[:shared], now[:shared]).ratio() >= SAME_TURN
 
 
+HAN = re.compile(r"[\u3400-\u9fff\uf900-\ufaff]")
+
+
+def in_language(text, lang):
+    """Is this heard line already in lang? By script: mostly Han for Chinese, none for English.
+
+    The prompt tells the translator to say nothing for a line already in the target language,
+    so with "Detect automatically" every English sentence of a Chinese sermon -- and every
+    line Whisper wrote down in English -- is heard and then never captioned."""
+    letters = [c for c in text if c.isalpha()]
+    han = sum(bool(HAN.match(c)) for c in letters)
+    return bool(letters) and (han * 2 > len(letters) if lang == "zh" else han == 0)
+
+
+def caption(text, reply_to):
+    """The projector's copy of a line, sent now rather than when the voice reaches it."""
+    subs.publish(f"event: caption\ndata: {json.dumps({'text': text, 'reply_to': reply_to})}\n\n"
+                 .encode())
+
+
 def subtitle(kind, text, secs=0.0, reply_to=None, voice_at=None):
     """kind is "src" (what the preacher said) or "out" (the translation). Returns its id.
 
@@ -782,6 +802,7 @@ class Pipeline:
         # Not read off the global heard_turn either -- the pacer clears that as it publishes
         # translations, seconds after this thread booked them.
         heard_id = turn_heard = spoken_heard = None
+        captioned = None             # the heard line put on the projector as it was said
         try:
             for msg in self.ws:
                 ev = json.loads(msg)
@@ -824,7 +845,13 @@ class Pipeline:
                     # What the preacher said goes out as soon as it is recognised: it is not
                     # waiting on a voice, and it is the first sign on screen that the room is
                     # being heard at all. Only the translation waits for the voice reading it.
-                    heard_id = subtitle("src", ev.get("transcript", "")) or heard_id
+                    heard = ev.get("transcript", "")
+                    heard_id = subtitle("src", heard) or heard_id
+                    # Already in the room's caption language: the translator will say nothing,
+                    # so the projector shows what was said. Its re-transcriptions follow it.
+                    if heard.strip() and in_language(heard, self.cfg["target"]):
+                        caption(heard.strip(), heard_id)
+                        captioned = heard_id
                 elif t.endswith("audio_transcript.done"):
                     # A turn's text arrives after the last of its audio -- measured, not
                     # assumed: 4.6 s of speech generated in 0.3 s, then audio.done, then this
@@ -838,10 +865,9 @@ class Pipeline:
                     # ... except on the projector. The room hears the preacher, not this
                     # voice, so its captions take the text now under a named event that the
                     # phones, which listen only for unnamed lines, never see.
-                    if text.strip():
-                        subs.publish(f"event: caption\ndata: "
-                                     f"{json.dumps({'text': text, 'reply_to': reply_to})}\n\n"
-                                     .encode())
+                    # ... unless the line was captioned as heard, and the translator echoed it.
+                    if text.strip() and (reply_to is None or reply_to != captioned):
+                        caption(text, reply_to)
                     say_at(at + DELIVERY_LAG_MS * RATE * 2 // 1000, "out",
                            text, spoken_len / (RATE * 2), reply_to)
                     spoken_at, spoken_len, spoken_heard = None, 0, None
