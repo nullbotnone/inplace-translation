@@ -34,8 +34,9 @@ function projector() {
     }
     now = end;
   }
-  function caption(text) {source.handlers.caption({data: JSON.stringify({text})});}
-  return {ids, caption, advance};
+  function caption(text, id) {source.handlers.caption({data: JSON.stringify({text, id})});}
+  function revoke(id) {source.handlers['caption-revoked']({data: JSON.stringify({id})});}
+  return {ids, caption, advance, revoke};
 }
 
 const live = projector();
@@ -71,4 +72,15 @@ aged.caption('For God so loved the world.');
 aged.advance(4500); aged.caption('He gave his only Son.');
 aged.advance(500);
 assert.equal(aged.ids.out.textContent, 'He gave his only Son.', 'a caption already visible for five seconds must give way');
-console.log('ok: stay-live projector captions');
+// INT-3: a cancelled response must leave neither a visible piece nor a waiting one.
+const cancelled = projector();
+cancelled.caption('The light shines in the darkness.', 'translation:light');
+cancelled.advance(100);
+cancelled.caption('He gave his only Son.', 'translation:son');
+cancelled.revoke('translation:light');
+assert.equal(cancelled.ids.out.textContent, 'He gave his only Son.');
+cancelled.caption('The Word was God.', 'translation:word');
+cancelled.revoke('translation:word');
+cancelled.advance(2500);
+assert.equal(cancelled.ids.out.textContent, 'He gave his only Son.');
+console.log('ok: stay-live projector captions and cancelled-response cleanup');

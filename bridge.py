@@ -9,9 +9,13 @@ an operator console at http://localhost:8000/admin
 """
 import argparse, array, base64, contextlib, json, queue, re, signal, socket, subprocess, sys, threading, time
 import urllib.error, urllib.parse, urllib.request
+from collections import deque
 from difflib import SequenceMatcher
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from dataclasses import dataclass, field
+
+import latency_trace as trace
 
 HERE = Path(__file__).resolve().parent
 S2S_PORT, HTTP_PORT = 8765, 8000
@@ -326,6 +330,7 @@ queued_bytes = 0                  # handed to the pacer
 played_bytes = 0                  # handed on to the encoder, at wall-clock rate
 stream_pcm_bytes = 0              # all PCM handed on, including silence between translations
 booked = []                       # [(at_byte, subtitle args)] waiting for the voice to reach it
+revoked_audio = []                # unsent PCM ranges, silenced without shifting the clock
 speaking = threading.Event()      # a turn's audio is still arriving: silence now is a hole
                                   # in the middle of a word, not a pause between sentences
 ran_dry = threading.Event()       # ... and it happened during this turn
@@ -336,7 +341,11 @@ encoded_bytes = 0                 # byte position in the one continuous CBR MP3 
 audio_sessions = {}               # page token -> where its current MP3 stream began
 subtitle_clients = {}              # page token -> its private subtitle queue(s)
 audio_sessions_lock = threading.Lock()
+subtitle_lock = threading.RLock()
 recent = []                       # last few lines, so a phone joining mid-sermon sees context
+early_recent = {}                 # committed text whose synchronized line has not gone out yet
+audible_marks = []                # (translated PCM byte position, translation ID), opt-in only
+encoder_marks = []                # (stream position, translation ID), opt-in only
 # Whisper does not transcribe a turn once. It re-transcribes the whole of it as the speaker
 # keeps going -- "死亡的原因是什么呢", then that plus the next clause, then the lot again with
 # 战正 corrected to 战争 -- and each of those arrives as a finished transcription with an item
@@ -348,12 +357,14 @@ turns = 0                         # ... and what it is called on screen
 SAME_TURN = 0.6                   # how alike the shared part has to be to be a revision
 
 
-def queue_audio(chunk):
+def queue_audio(chunk, *, audible_offset=None, line_id=None):
     """Queue translated audio and return the stream position of its first byte."""
     global queued_bytes
     with audio_lock:
         at = queued_bytes
         queued_bytes += len(chunk)
+        if audible_offset is not None:
+            audible_marks.append((at + audible_offset, line_id))
     out_q.put(chunk)
     return at
 
@@ -378,7 +389,7 @@ def pcm_speech_bounds(raw):
     return first * 2, (last + 1) * 2
 
 
-def say_at(position, kind, text, secs=0.0, reply_to=None):
+def say_at(position, kind, text, secs=0.0, reply_to=None, line_id=None):
     """Publish a subtitle when the voice reaches this position, or now if it is already past.
 
     Nothing queued means position == played_bytes, so the first sentence after a pause is
@@ -386,14 +397,19 @@ def say_at(position, kind, text, secs=0.0, reply_to=None):
     """
     with audio_lock:
         if position > played_bytes:
-            booked.append((position, (kind, text, secs, reply_to)))
+            booked.append((position, (kind, text, secs, reply_to, line_id)))
             return
         # Usually the transcript is booked before its voice plays. If it arrives late, walk
         # back over the translated PCM just played so its words still begin where the voice
         # did instead of at the time the transcript happened to arrive. There is normally no
         # silence in this few-millisecond interval; clamping keeps a stale position harmless.
         voice_at = max(0, stream_pcm_bytes - max(0, played_bytes - position)) / (RATE * 2)
-    subtitle(kind, text, secs, reply_to, voice_at)
+    publish_booking((kind, text, secs, reply_to, line_id), voice_at)
+
+
+def publish_booking(line, voice_at=None):
+    kind, text, secs, reply_to, line_id = line
+    subtitle(kind, text, secs, reply_to, voice_at, line_id=line_id)
 
 
 def flush_booked():
@@ -402,7 +418,7 @@ def flush_booked():
     with audio_lock:
         stranded, booked[:] = list(booked), []
     for _, line in stranded:
-        subtitle(*line)
+        publish_booking(line)
 
 
 def port_open(port):
@@ -466,13 +482,39 @@ def in_language(text, lang):
     return bool(letters) and (han * 2 > len(letters) if lang == "zh" else han == 0)
 
 
-def caption(text, reply_to):
+def subtitle_frame(line, event=None):
+    prefix = f"event: {event}\n" if event else ""
+    return f"{prefix}data: {json.dumps(line)}\n\n".encode()
+
+
+def caption(text, reply_to, *, line_id=None):
     """The projector's copy of a line, sent now rather than when the voice reaches it."""
-    subs.publish(f"event: caption\ndata: {json.dumps({'text': text, 'reply_to': reply_to})}\n\n"
-                 .encode())
+    subs.publish(subtitle_frame({"text": text, "reply_to": reply_to, "id": line_id}, "caption"))
 
 
-def subtitle(kind, text, secs=0.0, reply_to=None, voice_at=None):
+def early_caption(line_id, reply_to, sentence, combined):
+    with subtitle_lock:
+        early_recent[line_id] = {"id": line_id, "kind": "out", "reply_to": reply_to,
+                                 "text": combined, "at": time.strftime("%H:%M:%S"), "secs": 0}
+        if len(early_recent) > 32:
+            del early_recent[next(iter(early_recent))]
+        caption(sentence, reply_to, line_id=line_id)
+        subs.publish(subtitle_frame(early_recent[line_id], "caption-text"))
+    trace.mark("early_release", response=line_id)
+
+
+def revoke_caption(line_id):
+    with subtitle_lock:
+        early_recent.pop(line_id, None)
+        subs.publish(subtitle_frame({"id": line_id}, "caption-revoked"))
+
+
+def subtitle(kind, text, secs=0.0, reply_to=None, voice_at=None, *, line_id=None, exact_source=False):
+    with subtitle_lock:
+        return _subtitle(kind, text, secs, reply_to, voice_at, line_id, exact_source)
+
+
+def _subtitle(kind, text, secs, reply_to, voice_at, line_id, exact_source):
     """kind is "src" (what the preacher said) or "out" (the translation). Returns its id.
 
     secs is how long the voice takes to say this line. A whole sentence put on screen at the
@@ -489,7 +531,7 @@ def subtitle(kind, text, secs=0.0, reply_to=None, voice_at=None):
     global heard_turn, turns
     if not (text := text.strip()):
         return None
-    if kind == "src" and heard_turn and same_turn(heard_turn["text"], text):
+    if kind == "src" and not exact_source and heard_turn and same_turn(heard_turn["text"], text):
         heard_turn["text"] = text                  # the backlog keeps the finished version
         line = dict(heard_turn)
     else:
@@ -498,7 +540,7 @@ def subtitle(kind, text, secs=0.0, reply_to=None, voice_at=None):
         # screen would revise the heard line into its own translation.
         turns += 1
         line = {"kind": kind, "text": text, "at": time.strftime("%H:%M:%S"),
-                "secs": round(secs, 2), "id": turns}
+                "secs": round(secs, 2), "id": line_id if line_id is not None else turns}
         if reply_to is not None:
             line["reply_to"] = reply_to
         # A phone's audio element has its own zero point, but every translated line shares
@@ -509,10 +551,43 @@ def subtitle(kind, text, secs=0.0, reply_to=None, voice_at=None):
         recent.append(line)
         del recent[:-8]
         heard_turn = line if kind == "src" else None   # its translation ends the turn
+    early_recent.pop(line_id, None)
     print(("  " if kind == "src" else "  -> ") + text, flush=True)
-    subs.publish(f"data: {json.dumps(line)}\n\n".encode())
+    subs.publish(subtitle_frame(line))
     events.publish(("line", line))
     return line["id"]
+
+
+@dataclass
+class ResponseCaptions:
+    source: int | None
+    key: str
+    sentences: dict = field(default_factory=dict)
+    final: str = ""
+    voice: tuple = (None, 0)
+    audio_start: int | None = None
+    audio_end: int = 0
+    cancelled: bool = False
+    passthrough: bool = False
+
+    @property
+    def id(self):
+        return f"translation:{self.key}"
+
+    def queue(self, held, audible_offset):
+        at = queue_audio(bytes(held), audible_offset=audible_offset, line_id=self.id)
+        if self.audio_start is None:
+            self.audio_start = at
+        self.audio_end = at + len(held)
+        return at
+
+    def revoke(self):
+        self.cancelled = True
+        with audio_lock:
+            if self.audio_start is not None and self.audio_end > played_bytes:
+                revoked_audio.append((self.audio_start, self.audio_end))
+        if self.sentences:
+            revoke_caption(self.id)
 
 
 class Pipeline:
@@ -526,6 +601,8 @@ class Pipeline:
         self.level = 0.0            # most recent mic peak, 0..1
         self.extra_lead = 0         # buffer the bridge added on top of the operator's
         self.last_cb = 0.0          # when the mic last handed us a block
+        self.capture_frames = 0
+        self.capture_times = deque(maxlen=256)
         self.lock = threading.Lock()
         # Three threads open and close the mic now -- the console's thread through update()
         # and rescan(), the heartbeat through check_mic(), and startup -- and PortAudio is
@@ -581,6 +658,8 @@ class Pipeline:
 
             from websockets.sync.client import connect
             self.ws = connect(f"ws://127.0.0.1:{S2S_PORT}/v1/realtime", max_size=None)
+            self.capture_frames = 0
+            self.capture_times.clear()
             self.apply_instructions()
             rescan()
             self.open_mic()
@@ -714,7 +793,7 @@ class Pipeline:
 
     # -------------------------------------------------------------- session
     def apply_instructions(self):
-        self.ws.send(json.dumps({"type": "session.update", "session": {
+        self.ws.send(json.dumps({"type": "session.update", "event_id": "sermon-captions-v1", "session": {
             "type": "realtime", "instructions": instructions(self.cfg),
             "audio": {"input": {"turn_detection": {"type": "server_vad",
                                                    "interrupt_response": False}}}}}))
@@ -739,6 +818,9 @@ class Pipeline:
 
         def cb(indata, frames, t, status):
             self.last_cb = time.monotonic()
+            if trace.ENABLED:
+                self.capture_frames += frames
+                self.capture_times.append((self.capture_frames, time.monotonic_ns()))
             raw = bytes(indata)
             samples = array.array("h", raw)
             self.level = max(abs(min(samples)), abs(max(samples))) / 32768 if samples else 0.0
@@ -803,75 +885,135 @@ class Pipeline:
         # Not read off the global heard_turn either -- the pacer clears that as it publishes
         # translations, seconds after this thread booked them.
         heard_id = turn_heard = spoken_heard = None
-        captioned = None             # the heard line put on the projector as it was said
+        captioned = None             # compatibility with a pipeline without bridge extensions
+        sources, responses, by_wire_id = {}, {}, {}
+        active_wire_id = None
+        speech_offset = None
         ws = self.ws                 # stop() clears self.ws first: a socket we were told to drop
         try:
             for msg in ws:
                 ev = json.loads(msg)
                 t = ev.get("type", "")
+                key, wire_id = ev.get("response_key"), ev.get("response_id")
+                response = by_wire_id.get(wire_id)
+                if t in ("sermon.caption.committed", "sermon.response.lineage"):
+                    source, passthrough = sources.get(ev["item_id"], (None, False))
+                    response = responses.setdefault(key, ResponseCaptions(source, key, passthrough=passthrough))
+                    if t == "sermon.response.lineage":
+                        by_wire_id[wire_id] = response
+                    elif (self.cfg["target"] == "en" and source is not None and not response.passthrough
+                          and not response.cancelled and ev["sequence"] not in response.sentences
+                          and (sentence := (ev.get("text") or "").strip())):
+                        response.sentences[ev["sequence"]] = sentence
+                        combined = " ".join(text for _, text in sorted(response.sentences.items()))
+                        early_caption(response.id, source, sentence, combined)
+                    continue
+                if t == "sermon.caption.revoked":
+                    if (response := responses.pop(key, None)) is not None:
+                        response.revoke()
+                        if response is by_wire_id.get(active_wire_id):
+                            held.clear()
+                            turn_audio.clear()
+                            turn_at, active_wire_id, speech_offset = None, None, None
+                            speaking.clear()
+                    continue
+                if t == "response.done":
+                    done = ev.get("response", {})
+                    if (response := by_wire_id.pop(done.get("id"), None)) is not None:
+                        responses.pop(response.key, None)
+                        if not response.cancelled and done.get("status") == "completed" and response.final:
+                            at, length = response.voice
+                            if not response.passthrough and not response.sentences:
+                                caption(response.final, response.source, line_id=response.id)
+                                trace.mark("serial_caption", response=response.id)
+                            say_at((at if at is not None else queued_bytes) + DELIVERY_LAG_MS * RATE * 2 // 1000,
+                                   "out", response.final, length / (RATE * 2), response.source, response.id)
+                        elif not response.cancelled:
+                            response.revoke()
+                    continue
+                if t == "input_audio_buffer.speech_stopped" and trace.ENABLED:
+                    # The VAD clock starts at the first capture block of this socket.
+                    sample = ev["audio_end_ms"] * RATE // 1000
+                    captured = next((ns for end, ns in tuple(self.capture_times) if end >= sample), None)
+                    if captured is not None:
+                        trace.mark("capture_block", source=ev.get("item_id"), ns=captured)
+                if response is not None and response.cancelled:
+                    continue
                 # GA calls it response.output_audio.delta; older builds response.audio.delta
                 if t.endswith("audio.delta") and "transcript" not in t:
+                    active_wire_id = wire_id
                     delta = base64.b64decode(ev["delta"])
                     held += delta
                     turn_audio += delta
+                    if trace.ENABLED and response is not None and speech_offset is None:
+                        first_here = next((2 * i for i, sample in enumerate(array.array("h", delta))
+                                           if abs(sample) >= PCM_SPEECH_FLOOR), None)
+                        if first_here is not None:
+                            speech_offset = len(turn_audio) - len(delta) + first_here
+                            trace.mark("first_audible_pcm", response=response.id)
+                            if turn_at is not None:
+                                with audio_lock:
+                                    audible_marks.append((turn_at + speech_offset, response.id))
                     # Read per gust, so an operator who hears chopping can raise the lead
                     # mid-sermon and hear the difference on the next sentence.
                     if len(held) >= (self.cfg["lead_ms"] + self.extra_lead) * RATE * 2 // 1000:
-                        at = queue_audio(bytes(held))
+                        at = (response.queue(held, speech_offset if turn_at is None else None)
+                              if response is not None else queue_audio(bytes(held)))
                         if turn_at is None:
                             turn_at, turn_heard = at, heard_id
+                            if response is not None:
+                                trace.mark("lead_release", response=response.id)
                         held.clear()
                         speaking.set()
                 elif t.endswith("audio.done") and "transcript" not in t:
                     if held:
-                        at = queue_audio(bytes(held))
+                        at = (response.queue(held, speech_offset if turn_at is None else None)
+                              if response is not None else queue_audio(bytes(held)))
                         if turn_at is None:
                             turn_at, turn_heard = at, heard_id
+                            if response is not None:
+                                trace.mark("lead_release", response=response.id)
                         held.clear()
-                    # ... and how much audio that turn came to, so the phone knows how long
-                    # the voice will take to say the line it is about to be sent.
-                    # `or` would read the first turn of the session as no turn at all: its
-                    # audio starts at position 0, and 0 is where a sermon begins.
+                    # Position zero is a real voice position. Exclude any quiet head and tail.
                     turn_len = 0 if turn_at is None else queued_bytes - turn_at
                     speech_start, speech_end = pcm_speech_bounds(turn_audio)
-                    # Book the pop-up against audible speech, not silent PCM generated ahead
-                    # of it. Its reveal duration likewise excludes the quiet tail.
                     spoken_at = None if turn_at is None else turn_at + min(speech_start, turn_len)
                     spoken_len = max(0, min(speech_end, turn_len) - min(speech_start, turn_len))
-                    turn_at = None
+                    if response is not None:
+                        response.voice = (spoken_at, spoken_len)
+                    turn_at, active_wire_id, speech_offset = None, None, None
                     turn_audio.clear()
                     spoken_heard, turn_heard = turn_heard, None
                     speaking.clear()
                     self.tune_lead()
                 elif "input_audio_transcription" in t and t.endswith((".completed", ".done")):
-                    # What the preacher said goes out as soon as it is recognised: it is not
-                    # waiting on a voice, and it is the first sign on screen that the room is
-                    # being heard at all. Only the translation waits for the voice reading it.
-                    heard = ev.get("transcript", "")
-                    heard_id = subtitle("src", heard) or heard_id
-                    # Already in the room's caption language: the translator will say nothing,
-                    # so the projector shows what was said. Its re-transcriptions follow it.
-                    if heard.strip() and in_language(heard, self.cfg["target"]):
-                        caption(heard.strip(), heard_id)
+                    heard = (ev.get("transcript") or "").strip()
+                    item = ev.get("item_id")
+                    # The cascade runs with reopening disabled. Similar words in different
+                    # input items are separate lines, even when a verse repeats a phrase.
+                    heard_id = subtitle("src", heard, exact_source=bool(item) and self.cfg["target"] == "en") or heard_id
+                    passthrough = bool(heard) and in_language(heard, self.cfg["target"])
+                    if item is not None and heard:
+                        sources[item] = (heard_id, passthrough)
+                        if len(sources) > 256:
+                            del sources[next(iter(sources))]
+                    if passthrough:
+                        caption(heard, heard_id)
                         captioned = heard_id
                 elif t.endswith("audio_transcript.done"):
-                    # A turn's text arrives after the last of its audio -- measured, not
-                    # assumed: 4.6 s of speech generated in 0.3 s, then audio.done, then this
-                    # 10 ms later. Published here it would run ahead of the voice by
-                    # everything still queued; booked against the end of its own audio it
-                    # would trail by a whole sentence. So book it against where that
-                    # sentence's audio began.
-                    at = spoken_at if spoken_at is not None else queued_bytes
-                    text = ev.get("transcript", "")
-                    reply_to = spoken_heard if spoken_heard is not None else heard_id
-                    # ... except on the projector. The room hears the preacher, not this
-                    # voice, so its captions take the text now under a named event that the
-                    # phones, which listen only for unnamed lines, never see.
-                    # ... unless the line was captioned as heard, and the translator echoed it.
-                    if text.strip() and (reply_to is None or reply_to != captioned):
-                        caption(text, reply_to)
-                    say_at(at + DELIVERY_LAG_MS * RATE * 2 // 1000, "out",
-                           text, spoken_len / (RATE * 2), reply_to)
+                    text = (ev.get("transcript") or "").strip()
+                    if response is not None:
+                        # A cancelled response also emits transcript.done. Only its response
+                        # terminal can authorize booking the synchronized line.
+                        response.final = text
+                        trace.mark("serial_transcript", response=response.id)
+                    else:
+                        at = spoken_at if spoken_at is not None else queued_bytes
+                        reply_to = spoken_heard if spoken_heard is not None else heard_id
+                        if text and (reply_to is None or reply_to != captioned):
+                            caption(text, reply_to)
+                        say_at(at + DELIVERY_LAG_MS * RATE * 2 // 1000, "out",
+                               text, spoken_len / (RATE * 2), reply_to)
                     spoken_at, spoken_len, spoken_heard = None, 0, None
         except Exception as exc:
             if self.state == "running" and self.ws is ws:
@@ -884,6 +1026,9 @@ class Pipeline:
             if self.state == "running" and self.ws is ws:
                 self._set("error", "the pipeline closed the connection; restart to reconnect")
         finally:
+            for response in responses.values():
+                if not response.cancelled:
+                    response.revoke()
             speaking.clear()
 
     def tune_lead(self):
@@ -1096,6 +1241,9 @@ def pacer(stdin, stop=None):
             # booked against them. Catch the stream position up to what was dropped.
             with audio_lock:
                 played_bytes = queued_bytes
+                revoked_audio.clear()
+                audible_marks.clear()
+            trace.mark("audio_backlog_drop")
             flush_booked()
         if len(buf) - pos >= BLOCK * 2:
             chunk, pos, starved = buf[pos:pos + BLOCK * 2], pos + BLOCK * 2, 0
@@ -1105,14 +1253,28 @@ def pacer(stdin, stop=None):
                 voice_before, stream_before = played_bytes, stream_pcm_bytes
                 played_bytes += len(chunk)
                 stream_pcm_bytes += len(chunk)
+                if revoked_audio:
+                    for start, end in revoked_audio:
+                        lo = max(start, voice_before) - voice_before
+                        hi = min(end, played_bytes) - voice_before
+                        if lo < hi:
+                            chunk = chunk[:lo] + b"\0" * (hi - lo) + chunk[hi:]
+                    revoked_audio[:] = [(start, end) for start, end in revoked_audio if end > played_bytes]
                 due = [b for b in booked if b[0] <= played_bytes]
                 if due:
                     booked[:] = [b for b in booked if b[0] > played_bytes]
+                encoding = [(at, key) for at, key in audible_marks if at < played_bytes] if trace.ENABLED else ()
+                if encoding:
+                    audible_marks[:] = [(at, key) for at, key in audible_marks if at >= played_bytes]
+                    encoder_marks.extend(((stream_before + max(0, at - voice_before)) / (RATE * 2)
+                                          * (BITRATE / 8), key) for at, key in encoding)
+            for _, key in encoding:
+                trace.mark("encoder_input", response=key)
             for position, line in due:
                 # A booking can fall inside this 20 ms block. Preserve that position rather
                 # than quantising every pop-up to the end of the block.
                 voice_at = (stream_before + max(0, position - voice_before)) / (RATE * 2)
-                subtitle(*line, voice_at)
+                publish_booking(line, voice_at)
         else:
             chunk = silence
             # The voice is generated ahead of being played, so an empty queue mid-turn means
@@ -1122,6 +1284,7 @@ def pacer(stdin, stop=None):
             starved += speaking.is_set()
             if starved == STARVED_BLOCKS:
                 ran_dry.set()
+                trace.mark("audio_underrun")
             with audio_lock:
                 stream_pcm_bytes += len(chunk)
         try:
@@ -1145,6 +1308,11 @@ def fanout(stdout):
         with audio_lock:
             at = encoded_bytes
             encoded_bytes += len(chunk)
+            due = [mark for mark in encoder_marks if mark[0] < encoded_bytes]
+            if due:
+                encoder_marks[:] = [mark for mark in encoder_marks if mark[0] >= encoded_bytes]
+        for _, line_id in due:
+            trace.mark("encoder_output", response=line_id)
         # The byte position gives each new listener an exact origin in this continuous CBR
         # stream. Without it the phone can only guess from which packets happened to arrive
         # beside a subtitle packet, and that guess is precisely what made text run early.
@@ -1262,14 +1430,22 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 pass
 
-    def stream_subtitles(self, client, backlog):
+    def stream_subtitles(self, client, live):
         """Stream public lines plus audio-origin events private to this browser page."""
         self.send_response(200)
         for k, v in [("Content-Type", "text/event-stream"), ("Cache-Control", "no-cache"),
                      ("Connection", "close")]:
             self.send_header(k, v)
         self.end_headers()
-        with subs.subscribe() as q:
+        with contextlib.ExitStack() as stack:
+            with subtitle_lock:
+                q = stack.enter_context(subs.subscribe())
+                # Replay neither old projector pieces nor expired audio positions. Subscribe
+                # under the same lock as the snapshot so updates cannot fall between them.
+                backlog = [] if live else [
+                    subtitle_frame({**line, "secs": 0, "history": True})
+                    for line in recent
+                ] + [subtitle_frame(line, "caption-text") for line in early_recent.values()]
             with audio_sessions_lock:
                 subtitle_clients.setdefault(client, set()).add(q)
                 sync = audio_sessions.get(client)
@@ -1305,16 +1481,7 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/stream.mp3"):
             self.stream_audio(token("client"), token("session"))
         elif path == "/subs":
-            # The backlog is what was said before this phone arrived, so it is shown whole:
-            # revealing it word by word would replay a minute of sermon in slow motion.
-            client = token("client")
-            backlog = [f"data: {json.dumps({k: (0 if k == 'secs' else v)
-                                              for k, v in l.items() if k != 'voice_at'})}\n\n".encode()
-                       for l in list(recent)]
-            # The projector shows only what is being said now, not what was, even briefly.
-            if query.get("live"):
-                backlog = []
-            self.stream_subtitles(client, backlog)
+            self.stream_subtitles(token("client"), live=bool(query.get("live")))
         elif path == "/captions":
             # Not localhost-only: the slideshow often runs on another computer in the room.
             self.send_file("captions.html", "text/html; charset=utf-8")

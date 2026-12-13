@@ -109,7 +109,8 @@
   } catch (error) { console.error("Bad subtitle event", error); } };
   const PIECE_MS = 5000, LIVE_WAIT_MS = 2500;
   const queue = [];
-  let showTimer, showAt, shownAt;
+  let showTimer, showAt, shownAt, shownId;
+  const traceCaptions = /[?&]timings=1(?:&|$)/.test(location.search);
   const show = () => {
     showTimer = showAt = undefined;
     const piece = queue.shift();
@@ -117,18 +118,35 @@
     src.textContent = $("showsrc").checked ? piece.src : "";
     out.textContent = piece.text;
     shownAt = performance.now();
+    shownId = piece.line.id;
+    if (traceCaptions && shownId != null)
+      requestAnimationFrame(() => console.info("latency " + JSON.stringify({stage: "browser_projector", id: piece.line.id, ms: performance.now()})));
     fit();
     clearTimeout(clearTimer);
     if (queue.length) {
       showAt = performance.now() + PIECE_MS;
       showTimer = setTimeout(show, PIECE_MS);
-    } else clearTimer = setTimeout(() => {
-      src.textContent = out.textContent = "";
-      shownAt = undefined;
-    }, CLEAR_AFTER_MS);
+    } else clearTimer = setTimeout(clearCaption, CLEAR_AFTER_MS);
   };
+  const clearCaption = () => {
+    src.textContent = out.textContent = "";
+    shownAt = shownId = undefined;
+  };
+  es.addEventListener("caption-revoked", (event) => { try {
+    const {id} = JSON.parse(event.data);
+    for (let i = queue.length - 1; i >= 0; i--) if (queue[i].line.id === id) queue.splice(i, 1);
+    if (shownId === id) {
+      clearTimeout(showTimer); clearTimeout(clearTimer);
+      clearCaption(); show();
+    } else if (!queue.length && showTimer !== undefined) {
+      clearTimeout(showTimer); showTimer = showAt = undefined;
+      clearTimer = setTimeout(clearCaption, Math.max(0, shownAt + CLEAR_AFTER_MS - performance.now()));
+    }
+  } catch (error) { console.error("Bad caption revocation", error); } });
   es.addEventListener("caption", (event) => { try {
     const line = JSON.parse(event.data);
+    if (traceCaptions && line.id != null)
+      console.info("latency " + JSON.stringify({stage: "projector_receipt", id: line.id, ms: performance.now()}));
     const original = $("showsrc").checked ? heard.get(line.reply_to) ?? "" : "";
     const shown = [src.textContent, out.textContent];
     src.textContent = original;

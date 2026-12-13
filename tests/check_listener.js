@@ -316,6 +316,47 @@ tick();
 if (ids.a.playbackRate !== 1)
   throw new Error(`chased ${ids.a.playbackRate}x across an unbuffered gap`);
 
+// INT-3: one transcript line per response across muted text, listening, pause, and reconnect.
+ids.b.onclick();
+const liveLine = (line) => eventSource.onmessage({data: JSON.stringify(line)});
+const responseLines = (lineId) => lines().filter((line) => line.lineId === lineId);
+const light = {kind: "out", id: "translation:light", reply_to: 31, text: "The light shines in the darkness.", secs: 0};
+liveLine({kind: "src", id: 31, text: "光照在黑暗裏。"});
+eventSource.emit("caption-text", light);
+if (responseLines(light.id).length !== 1 || responseLines(light.id)[0].children[1].textContent !== light.text)
+  throw new Error("muted text waited for the voice");
+ids.b.onclick();
+const currentAudio = Object.fromEntries(ids.a.src.split("?")[1].split("&").map((part) => part.split("=")));
+eventSource.emit("audio-sync", {...currentAudio, origin: 700});
+ids.a.currentTime = 5;
+ids.a.buffered = buffered(0, 12);
+liveLine({...light, voice_at: 705});
+tick();
+const witness = {kind: "out", id: "translation:witness", reply_to: 32, text: "He came as a witness.", secs: 3};
+liveLine({kind: "src", id: 32, text: "這人來，為要作見證。"});
+eventSource.emit("caption-text", witness);
+liveLine({...witness, voice_at: 708});
+ids.a.currentTime = 7.9; tick();
+if (responseLines(light.id).length !== 1 || responseLines(witness.id).length)
+  throw new Error("audio-on repeated a muted line or showed future text");
+ids.a.currentTime = 8; tick();
+if (responseLines(witness.id)[0]?.children[1].textContent !== "He")
+  throw new Error("audio-on did not reveal against the MP3 clock");
+const mixed = {kind: "out", id: "translation:john3", reply_to: 33, text: "Turn to John 3:16.", secs: 0};
+liveLine({kind: "src", id: 33, text: "我們翻到 John 3:16。"});
+eventSource.emit("caption-text", mixed);
+ids.b.onclick();
+if (responseLines(mixed.id)[0]?.children[1].textContent !== mixed.text)
+  throw new Error("pausing did not reveal the pending code-switched caption");
+eventSource.emit("caption-text", mixed);
+liveLine({...mixed, history: true});
+if (responseLines(mixed.id).length !== 1) throw new Error("reconnect duplicated the same response");
+const revoked = {...light, id: "translation:revoked", text: "For God so loved the world."};
+eventSource.emit("caption-text", revoked);
+eventSource.emit("caption-revoked", {id: revoked.id});
+if (responseLines(revoked.id).length || responseLines(light.id).length !== 1)
+  throw new Error("revocation failed to remove exactly the cancelled response");
+
 eventSource.onerror();
 if (ids.connection.dataset.state !== "offline") throw new Error("disconnect was not surfaced");
 console.log("ok: listener UI connects, preserves history at the live edge, reveals lines as "

@@ -210,4 +210,7 @@ _tts_field = ModuleArguments.__dataclass_fields__["tts"]
 _tts_field.metadata = types.MappingProxyType({**_tts_field.metadata, "choices": tuple(TTS_BACKENDS)})
 
 if __name__ == "__main__":
+    from pipeline_captions import install
+
+    install()
     sys.exit(main())
