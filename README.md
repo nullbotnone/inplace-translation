@@ -62,11 +62,9 @@ approximate syllable timing. With audio paused, translations appear immediately.
 The room can read along without a phone. In the console's Listeners card, **Pop out
 captions** opens a strip that stays on top of a fullscreen slideshow and shows only the
 newest translation, with the original above it if you tick **Show original**. The room
-already hears the preacher, so each translation appears as soon as it exists rather than
-waiting for the voice. By default, newer captions replace stale pieces still waiting to be
-shown; select **Show every piece** to display them sequentially instead. This setting does
-not remove anything from phone transcripts. Drag the strip onto the projector screen and
-size it there.
+already hears the preacher, so captions do not wait for the translated voice. Newer captions
+replace stale pieces still waiting to be shown, while the phone transcript keeps every line.
+Drag the strip onto the projector screen and size it there.
 
 It needs Chrome or Edge. A separate presentation computer opens the `https://` caption
 address shown under the button and clicks past a certificate warning once; the
@@ -115,6 +113,7 @@ python3 tests/test_bridge.py
 python3 tests/check_pages.py
 node tests/check_listener.js
 node tests/check_console.js
+node tests/check_captions.js
 ```
 
 For ordinary use, the operator console is the manual. If something unusual happens,

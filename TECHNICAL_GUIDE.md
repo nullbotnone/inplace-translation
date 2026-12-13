@@ -188,9 +188,10 @@ their phone. Use the Mac itself.
 
 ### Captions over the slides
 
-`/captions` shows only the newest translation, in large white type on black, as soon as it
-arrives (the room hears the preacher live, so it does not wait for the translated voice). It
-clears after 20 seconds of silence. It starts empty, and stays empty after a reconnect, until
+`/captions` shows translations in large white type on black without waiting for the translated
+voice. A newer caption replaces stale waiting pieces and appears within 2.5 seconds of receipt,
+while the displayed piece stays for up to five seconds. The phone transcript keeps every line.
+The projector clears after 20 seconds of silence. It starts empty, and stays empty after a reconnect, until
 the next sentence: earlier lines are never replayed onto the slides. Tick **Show original** to put the sentence it translates
 above it in smaller grey type; the browser remembers the choice. **Float captions** opens it in a Document
 Picture-in-Picture window, which stays above everything, a fullscreen PowerPoint slideshow

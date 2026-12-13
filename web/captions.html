@@ -26,7 +26,6 @@
 <div id="bar">
   <button id="float">Float captions · 悬浮字幕</button>
   <label><input type="checkbox" id="showsrc"> Show original · 显示原文</label>
-  <label><input type="checkbox" id="every"> Show every piece · 显示每段</label>
   <span id="hint">Opens an always-on-top window you can drag over the slideshow. · 打开置顶窗口，拖到幻灯片上。</span>
 </div>
 <div id="cap"><div id="src"></div><div id="out"></div></div>
@@ -111,10 +110,6 @@
   const PIECE_MS = 5000, LIVE_WAIT_MS = 2500;
   const queue = [];
   let showTimer, showAt, shownAt;
-  try { $("every").checked = localStorage.getItem("caption-every") === "1"; } catch {}
-  $("every").onchange = () => {
-    try { localStorage.setItem("caption-every", $("every").checked ? "1" : ""); } catch {}
-  };
   const show = () => {
     showTimer = showAt = undefined;
     const piece = queue.shift();
@@ -139,17 +134,15 @@
     src.textContent = original;
     const parts = pieces(line.text);
     [src.textContent, out.textContent] = shown;
-    const waiting = queue.length > 0;
-    if (!$("every").checked && waiting) queue.length = 0;
+    queue.length = 0;
     queue.push(...parts.map((text) => ({ line, src: original, text })));
-    if (!waiting && $("every").checked && shownAt !== undefined && performance.now() < shownAt + PIECE_MS) {
-      showAt = shownAt + PIECE_MS;
-      showTimer = setTimeout(show, showAt - performance.now());
-    } else if (!waiting) show();
-    else if (!$("every").checked && (!showAt || showAt > performance.now() + LIVE_WAIT_MS)) {
+    if (shownAt === undefined) show();
+    else {
+      const now = performance.now();
+      const deadline = Math.min(shownAt + PIECE_MS, now + LIVE_WAIT_MS, showAt ?? Infinity);
       clearTimeout(showTimer);
-      showAt = performance.now() + LIVE_WAIT_MS;
-      showTimer = setTimeout(show, LIVE_WAIT_MS);
+      showAt = deadline;
+      showTimer = setTimeout(show, Math.max(0, deadline - now));
     }
   } catch (error) { console.error("Bad caption event", error); } });
 
