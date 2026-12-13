@@ -48,8 +48,8 @@
     fit();
   });
   if (window.top !== window) $("bar").hidden = true;
-  // The room hears the preacher live, so each translation shows the moment it arrives,
-  // not when the translated voice reaches it, and is cleared once the preacher stops.
+  // The room hears the preacher live, so captions do not wait for translated audio. A newer
+  // caption waits at most 2.5 seconds, giving the current piece up to five seconds on screen.
   const CLEAR_AFTER_MS = 20000;
   let clearTimer;
   // The original is shown with its own translation, not as it is heard: by the time a
