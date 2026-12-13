@@ -633,7 +633,8 @@ function paint() {
   $("listenersbrief").textContent = s.listeners;
   $("url").textContent = s.url;
   $("url").href = s.url || "";
-  $("capaddr").textContent = s.url ? `${s.url}captions` : "";   // for the slideshow computer
+  // for the slideshow computer: https when the bridge has it, since only that can float
+  $("capaddr").textContent = s.captions || (s.url ? `${s.url}captions` : "");
   if (s.url && s.url !== qrUrl) {
     qrUrl = s.url;
     fetch("/qr.svg").then((r) => (r.ok ? r.text() : "")).then((svg) => {

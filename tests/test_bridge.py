@@ -635,6 +635,18 @@ assert bridge.lan_ip() == "192.168.1.50"
 assert bridge.lan_ip() == "192.168.1.50", "second call should come from the cache"
 bridge._probe_route, socket.gethostbyname = real_probe, real_resolve
 
+# the caption certificate is kept while the address holds (the slideshow computer trusted
+# it) and remade when the address changes, naming the new one
+import ssl
+bridge.TLS_DIR = tmp / "tls"
+cert, _ = bridge.tls_cert("192.168.1.50")
+made = cert.read_bytes()
+assert bridge.tls_cert("192.168.1.50")[0].read_bytes() == made, "remade for the same address"
+bridge.tls_cert("192.168.1.51")
+assert cert.read_bytes() != made, "not remade for a new address"
+names = ssl._ssl._test_decode_cert(str(cert))["subjectAltName"]
+assert ("IP Address", "192.168.1.51") in names, names
+
 # a mic that vanishes mid-sermon -- AirPods wandering off, a USB box unplugged -- leaves the
 # stream open and mute. Silence in the room still produces callbacks; a dead device does not.
 class DeadMic:

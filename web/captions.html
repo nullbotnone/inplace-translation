@@ -93,13 +93,21 @@
 
   // Document Picture-in-Picture: a window that stays above everything, a fullscreen
   // slideshow included, on macOS and Windows. Chrome and Edge only, and only on a secure
-  // origin. In practice that means localhost: see the technical guide.
+  // origin: localhost, or the bridge's https port. A chrome://flags exception is not enough;
+  // Chrome opens the window and shuts it at once.
+  const https = `https://${location.hostname}:8443/captions`;
+  const useHttps = () => {
+    $("hint").textContent = "To float the captions, open · 悬浮字幕请打开 ";
+    const a = $("hint").appendChild(document.createElement("a"));
+    a.href = a.textContent = https; a.style.color = "#9fb8d4";
+  };
+  const onLan = location.protocol === "http:" && !["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
   if (!("documentPictureInPicture" in window)) {
     $("float").disabled = true;
-    $("hint").textContent = window.isSecureContext
-      ? "Floating needs Chrome or Edge. · 悬浮字幕需要 Chrome 或 Edge 浏览器。"
-      : "Floating only works on the translation Mac: use Pop out captions in its console. · 悬浮字幕只能在翻译电脑上使用：请在控制台点“弹出字幕”。";
-  }
+    if (window.isSecureContext)
+      $("hint").textContent = "Floating needs Chrome or Edge. · 悬浮字幕需要 Chrome 或 Edge 浏览器。";
+    else useHttps();
+  } else if (onLan) useHttps();
   $("float").onclick = async () => {
     // As wide as Chrome allows, which is 80% of the screen it opens on: a strip across the
     // slides. preferInitialWindowPlacement stops Chrome reusing whatever size the window was
@@ -114,10 +122,8 @@
     const opened = Date.now();
     pip.addEventListener("pagehide", () => {
       document.body.append(cap); $("bar").hidden = false; fit();
-      // Chrome opens and at once closes the window on an address allowed only through
-      // chrome://flags: the flag makes the page secure, but not enough for this window.
-      if (Date.now() - opened < 1000) $("hint").textContent =
-        "Chrome closed the floating window: it only stays open on localhost. Use Pop out captions in the console on the translation Mac. · Chrome 只允许在 localhost 上悬浮字幕，请在翻译电脑的控制台点“弹出字幕”。";
+      // Shut by Chrome, not by a person: what it does on a page allowed through chrome://flags.
+      if (Date.now() - opened < 1000) useHttps();
     });
   };
 </script>

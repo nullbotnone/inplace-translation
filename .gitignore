@@ -13,3 +13,6 @@ config.json
 
 # The audio-in model needs its own venv: mlx-vlm pulls a newer mlx than the pipeline pins.
 .venv-omni
+
+# This Mac's caption certificate and its private key.
+tls/

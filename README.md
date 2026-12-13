@@ -65,8 +65,8 @@ newest translation, with the original above it if you tick **Show original**. Th
 already hears the preacher, so each translation appears as soon as it exists rather than
 waiting for the voice. Drag the strip onto the projector screen and size it there.
 
-It needs Chrome or Edge. A separate presentation computer opens the caption address shown
-under the button and needs a one-time browser setting; the
+It needs Chrome or Edge. A separate presentation computer opens the `https://` caption
+address shown under the button and accepts this Mac's certificate once; the
 [technical guide](TECHNICAL_GUIDE.md#captions-over-the-slides) has the steps.
 
 ## Settings that matter most

@@ -15,6 +15,11 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 S2S_PORT, HTTP_PORT = 8765, 8000
+# The floating caption window needs a secure origin, and over the LAN only HTTPS is one: the
+# chrome://flags exception makes the page secure, yet Chrome still shuts the window at once.
+# Phones stay on plain HTTP, so the listener QR code never meets a certificate warning.
+CAPTION_PORT = 8443
+TLS_DIR = HERE / "tls"
 RATE, BLOCK = 16000, 320          # 20 ms of s16le mono
 MAX_LAG_S = 20                    # translation backlog before we start dropping
 STARVED_BLOCKS = 5                # 100 ms of silence inside a turn before we say so
@@ -513,7 +518,8 @@ class Pipeline:
         return {"state": self.state, "detail": self.detail, "config": self.cfg,
                 "listeners": audio.count(), "level": round(self.level, 3),
                 "stoppable": self.stoppable(),
-                "url": f"http://{lan_ip()}:{HTTP_PORT}/"}
+                "url": f"http://{lan_ip()}:{HTTP_PORT}/",
+                "captions": f"https://{lan_ip()}:{CAPTION_PORT}/captions" if tls_ready else ""}
 
     def stoppable(self):
         """Is there anything for Stop to do? "stopped" is not the only state where the
@@ -1284,6 +1290,12 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/captions":
             # Not localhost-only: the slideshow often runs on another computer in the room.
             self.send_file("captions.html", "text/html; charset=utf-8")
+        elif path == "/captions.crt":
+            # The certificate only, for the slideshow computer to trust; the key never leaves.
+            if tls_ready:
+                self.send_file("../tls/cert.pem", "application/x-x509-ca-cert")
+            else:
+                self.send_error(404)
         elif path == "/admin":
             if self.local_only():
                 self.send_file("admin.html", "text/html; charset=utf-8")
@@ -1441,6 +1453,41 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
+tls_ready = False
+
+
+def tls_cert(ip):
+    """A self-signed certificate for this Mac's address, made once and again only when the
+    address changes, because the slideshow computer has to accept or trust it each time."""
+    TLS_DIR.mkdir(exist_ok=True)
+    cert, key, made_for = TLS_DIR / "cert.pem", TLS_DIR / "key.pem", TLS_DIR / "ip.txt"
+    if not (cert.exists() and made_for.exists() and made_for.read_text() == ip):
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "3650",
+                        "-keyout", key, "-out", cert, "-subj", f"/CN=Sermon captions {ip}",
+                        "-addext", f"subjectAltName=IP:{ip},DNS:localhost"],
+                       check=True, capture_output=True)
+        made_for.write_text(ip)
+    return cert, key
+
+
+def serve_captions_tls():
+    """The same handler on a second port, over TLS. Quietly absent if it cannot start: the
+    captions still work in a plain tab, and the broadcast matters more than the projector."""
+    global tls_ready
+    import ssl
+    try:
+        cert, key = tls_cert(lan_ip())
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.load_cert_chain(cert, key)
+        server = ThreadingHTTPServer(("0.0.0.0", CAPTION_PORT), Handler)
+        server.socket = ctx.wrap_socket(server.socket, server_side=True)
+    except (OSError, subprocess.CalledProcessError, ssl.SSLError) as exc:
+        print(f"  Floating captions for other computers are off: {exc}")
+        return
+    tls_ready = True
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+
 def main():
     global HTTP_PORT
     ap = argparse.ArgumentParser(description=__doc__)
@@ -1470,8 +1517,12 @@ def main():
 
     server = ThreadingHTTPServer(("0.0.0.0", HTTP_PORT), Handler)
     HTTP_PORT = server.server_port
+    serve_captions_tls()
     url = pipeline.status()["url"]
-    print(f"\n  Listeners: {url}\n  Console:   http://localhost:{HTTP_PORT}/admin\n")
+    print(f"\n  Listeners: {url}\n  Console:   http://localhost:{HTTP_PORT}/admin")
+    if tls_ready:
+        print(f"  Captions:  {pipeline.status()['captions']}")
+    print()
     with contextlib.suppress(ImportError):
         import segno
         segno.make(url).terminal(compact=True)
