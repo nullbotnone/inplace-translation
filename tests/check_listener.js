@@ -357,6 +357,18 @@ eventSource.emit("caption-revoked", {id: revoked.id});
 if (responseLines(revoked.id).length || responseLines(light.id).length !== 1)
   throw new Error("revocation failed to remove exactly the cancelled response");
 
+// A media-key pause must not leave finalized text waiting on a stopped playhead.
+ids.b.onclick();
+ids.a.emit("playing");
+const abides = {kind: "out", id: "translation:abides", text: "Whoever abides in love abides in God.",
+  secs: 3, voice_at: 822};
+liveLine(abides);
+if (responseLines(abides.id).length) throw new Error("audio-on showed a translation before its clock");
+ids.a.paused = true;
+ids.a.emit("pause");
+if (ids.b.dataset.mode !== "idle" || responseLines(abides.id)[0]?.children[1].textContent !== abides.text)
+  throw new Error("an external pause stranded an audio-timed caption");
+
 eventSource.onerror();
 if (ids.connection.dataset.state !== "offline") throw new Error("disconnect was not surfaced");
 console.log("ok: listener UI connects, preserves history at the live edge, reveals lines as "

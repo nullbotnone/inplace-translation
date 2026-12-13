@@ -122,14 +122,15 @@
     wantsAudio = true; playback("loading", "Joining live audio · 正在连接", "Connecting to the live stream · 正在连接直播");
     audio.src = `/stream.mp3?client=${pageClient}&session=${audioSession}`; return audio.play();
   };
+  const pauseListening = () => {
+    wantsAudio = false; clearTimeout(retry); retry = null; audio.pause();
+    audio.playbackRate = 1;
+    releaseSpoken();
+    showEarlyText();
+    playback("idle", "Resume live · 继续收听", "Audio paused · 音频已暂停");
+  };
   button.onclick = () => {
-    if (wantsAudio && !audio.paused) {
-      wantsAudio = false; clearTimeout(retry); retry = null; audio.pause();
-      audio.playbackRate = 1;
-      releaseSpoken();
-      showEarlyText();
-      playback("idle", "Resume live · 继续收听", "Audio paused · 音频已暂停"); return;
-    }
+    if (wantsAudio && !audio.paused) return pauseListening();
     listen().catch(() => { wantsAudio = false; showEarlyText();
       playback("error", "Try audio again · 重试音频", "Audio could not start · 音频无法播放"); });
   };
@@ -147,6 +148,11 @@
   audio.addEventListener("playing", () => {
     playbackStarted = true;
     playback("playing", "Pause audio · 暂停语音", "Playing live audio · 正在播放直播语音");
+  });
+  audio.addEventListener("pause", () => {
+    // A media-key or browser pause can stop the playhead without using our button.
+    // Ignore pauses from replacing the source, and let end/error use the retry path.
+    if (wantsAudio && playbackStarted && audio.paused && !audio.ended && !audio.error) pauseListening();
   });
   audio.addEventListener("waiting", () => { if (wantsAudio) {
     protectBuffer();
