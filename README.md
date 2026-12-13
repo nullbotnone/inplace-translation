@@ -63,7 +63,10 @@ The room can read along without a phone. In the console's Listeners card, **Pop 
 captions** opens a strip that stays on top of a fullscreen slideshow and shows only the
 newest translation, with the original above it if you tick **Show original**. The room
 already hears the preacher, so each translation appears as soon as it exists rather than
-waiting for the voice. Drag the strip onto the projector screen and size it there.
+waiting for the voice. By default, newer captions replace stale pieces still waiting to be
+shown; select **Show every piece** to display them sequentially instead. This setting does
+not remove anything from phone transcripts. Drag the strip onto the projector screen and
+size it there.
 
 It needs Chrome or Edge. A separate presentation computer opens the `https://` caption
 address shown under the button and clicks past a certificate warning once; the

@@ -13,7 +13,7 @@
        font:700 min(22vh,6vw)/1.2 system-ui,"PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif;
        text-shadow:0 2px 6px #000}
   #src{font-size:.5em;font-weight:500;color:#bbb}
-  #bar{position:fixed;z-index:1;top:1rem;left:1rem;right:1rem;display:flex;gap:1rem;align-items:center;
+  #bar{position:fixed;z-index:1;top:1rem;left:1rem;right:1rem;display:flex;flex-wrap:wrap;gap:1rem;align-items:center;
        font:15px/1.4 system-ui,sans-serif;color:#aaa}
   #bar[hidden]{display:none}
   #float{padding:.6rem 1.2rem;border:0;border-radius:999px;background:#9fb8d4;color:#08151c;
@@ -26,6 +26,7 @@
 <div id="bar">
   <button id="float">Float captions · 悬浮字幕</button>
   <label><input type="checkbox" id="showsrc"> Show original · 显示原文</label>
+  <label><input type="checkbox" id="every"> Show every piece · 显示每段</label>
   <span id="hint">Opens an always-on-top window you can drag over the slideshow. · 打开置顶窗口，拖到幻灯片上。</span>
 </div>
 <div id="cap"><div id="src"></div><div id="out"></div></div>
@@ -107,20 +108,29 @@
     heard.delete(line.id); heard.set(line.id, line.text);     // a re-transcription updates it
     if (heard.size > 20) heard.delete(heard.keys().next().value);
   } catch (error) { console.error("Bad subtitle event", error); } };
-  // Pieces wait their turn: each but a caption's last stays PIECE_MS, and the last stays until
-  // the next caption, or is cleared once the preacher stops.
-  const PIECE_MS = 5000;
+  const PIECE_MS = 5000, LIVE_WAIT_MS = 2500;
   const queue = [];
+  let showTimer, showAt, shownAt;
+  try { $("every").checked = localStorage.getItem("caption-every") === "1"; } catch {}
+  $("every").onchange = () => {
+    try { localStorage.setItem("caption-every", $("every").checked ? "1" : ""); } catch {}
+  };
   const show = () => {
+    showTimer = showAt = undefined;
     const piece = queue.shift();
+    if (!piece) return;
     src.textContent = $("showsrc").checked ? piece.src : "";
     out.textContent = piece.text;
+    shownAt = performance.now();
     fit();
     clearTimeout(clearTimer);
-    // ponytail: halves the wait once a later caption is waiting; drop stale pieces if the room still falls behind
-    const behind = queue.length && queue.at(-1).line !== piece.line;
-    if (queue.length) setTimeout(show, behind ? PIECE_MS / 2 : PIECE_MS);
-    else clearTimer = setTimeout(() => { src.textContent = out.textContent = ""; }, CLEAR_AFTER_MS);
+    if (queue.length) {
+      showAt = performance.now() + PIECE_MS;
+      showTimer = setTimeout(show, PIECE_MS);
+    } else clearTimer = setTimeout(() => {
+      src.textContent = out.textContent = "";
+      shownAt = undefined;
+    }, CLEAR_AFTER_MS);
   };
   es.addEventListener("caption", (event) => { try {
     const line = JSON.parse(event.data);
@@ -129,9 +139,18 @@
     src.textContent = original;
     const parts = pieces(line.text);
     [src.textContent, out.textContent] = shown;
-    const waiting = queue.length > 0;          // a piece of the last caption is still on its timer
+    const waiting = queue.length > 0;
+    if (!$("every").checked && waiting) queue.length = 0;
     queue.push(...parts.map((text) => ({ line, src: original, text })));
-    if (!waiting) show();
+    if (!waiting && $("every").checked && shownAt !== undefined && performance.now() < shownAt + PIECE_MS) {
+      showAt = shownAt + PIECE_MS;
+      showTimer = setTimeout(show, showAt - performance.now());
+    } else if (!waiting) show();
+    else if (!$("every").checked && (!showAt || showAt > performance.now() + LIVE_WAIT_MS)) {
+      clearTimeout(showTimer);
+      showAt = performance.now() + LIVE_WAIT_MS;
+      showTimer = setTimeout(show, LIVE_WAIT_MS);
+    }
   } catch (error) { console.error("Bad caption event", error); } });
 
   // Document Picture-in-Picture: a window that stays above everything, a fullscreen
