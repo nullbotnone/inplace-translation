@@ -4,14 +4,19 @@
 set -eo pipefail
 cd "$(dirname "$0")"
 
-# launchd already writes everything to sermon.log; a run from Terminal or the .command shows
-# it in the window, so copy it to the same file. -i: Ctrl-C must not kill tee before the
-# shutdown messages. Unbuffered, or the pipeline's lines reach the file minutes late.
+# Every line of sermon.log carries the time it was written. launchd already points our output
+# at that file; a run from Terminal or the .command shows it plain in the window and copies it
+# there. Ctrl-C is ignored by tee and the stamper so they outlive the shutdown messages, and
+# Python runs unbuffered, or lines reach the stamper -- and get its time -- minutes late.
+stamp() { perl -MPOSIX -pe 'BEGIN { $| = 1; $SIG{INT} = "IGNORE" }
+                            print strftime("%Y-%m-%d %H:%M:%S ", localtime)'; }
+export PYTHONUNBUFFERED=1
 if [ -t 1 ]; then
-    exec > >(tee -ia sermon.log) 2>&1
-    export PYTHONUNBUFFERED=1
-    echo "=== started $(date '+%Y-%m-%d %H:%M:%S') ==="
+    exec > >(tee -ia >(stamp >> sermon.log)) 2>&1
+else
+    exec > >(stamp) 2>&1
 fi
+echo "=== started ==="
 
 # These two failures are otherwise a bash error or a Python traceback in sermon.log,
 # which is no help to whoever is standing at the Mac ten minutes before the service.
