@@ -40,7 +40,9 @@ upstream has to know about it. piper_handler.py says why it is worth having.
 # candidate list for detection (--languages en,zh), delete this file and go back to calling
 # `speech-to-speech` directly from bridge.py.
 """
-import sys, types, zlib
+import re, sys, types, zlib
+from pathlib import Path
+from collections import Counter
 from dataclasses import dataclass, field
 
 from speech_to_speech.arguments_classes.module_arguments import ModuleArguments
@@ -116,6 +118,34 @@ def looping(text):
     return bool(raw) and len(raw) / len(zlib.compress(raw)) >= LOOP_RATIO
 
 
+# Short noise is not a loop: it is one stray word, often not even English or Chinese --
+# "你 erst erst", "erst", "várias" -- too short to compress. On 13 Dec five of them were
+# captioned as "You, first, first". The tell: the line is mostly one Latin word that no English
+# dictionary knows. "Amen, amen, amen" and "Hallelujah" are words, so they stay.
+try:
+    ENGLISH = set(Path("/usr/share/dict/words").read_text().lower().split()) | {"okay"}
+except OSError:
+    ENGLISH = set()                  # no dictionary, no check: never drop speech for want of one
+TOKEN = re.compile(r"[\u3400-\u9fff]|[^\W\d_\u3400-\u9fff]+")
+
+
+def english(word):
+    return any(word[:len(word) - n] in ENGLISH and word[len(word) - n:] == end
+               for end in ("", "s", "es", "ed", "d", "ing", "ly") for n in [len(end)])
+
+
+def stray(text):
+    """True when Whisper heard noise as a word: one Latin word, unknown to English, is at
+    least half of the line."""
+    tokens = TOKEN.findall(text.lower())
+    if not ENGLISH or not tokens:
+        return False
+    words = Counter(t for t in tokens if not "\u3400" <= t <= "\u9fff")
+    if not words:
+        return False
+    word, count = words.most_common(1)[0]
+    return count * 2 >= len(tokens) and not english(word)
+
 _should_emit_output = BaseSTTHandler.should_emit_output
 
 
@@ -126,8 +156,9 @@ def should_emit_output(self, output):
     what keeps it out of the translator, off the subtitles and out of the voice; the turn is
     still marked finished, or the next partial for it would be recognised all over again.
     """
-    if looping(getattr(output, "text", "")):
-        print(f"!! dropped a looping transcription: {output.text.strip()[:60]!r}", flush=True)
+    text = getattr(output, "text", "")
+    if looping(text) or stray(text):
+        print(f"!! dropped a transcription of noise: {text.strip()[:60]!r}", flush=True)
         self.before_emit_output(output)
         return False
     return _should_emit_output(self, output)

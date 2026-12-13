@@ -82,6 +82,14 @@ p_dead.state, p_dead.ws = "running", []
 p_dead._read_ws()
 assert p_dead.state == "error", "a closed pipeline socket left the bridge claiming to run"
 assert "restart" in p_dead.detail, f"the error does not say what to do: {p_dead.detail!r}"
+# ... but the socket ending because stop() dropped it is not the pipeline dying
+p_stopped = bridge.Pipeline()
+def dropped():
+    p_stopped.ws = None                   # what stop() does before it closes the socket
+    yield from ()
+p_stopped.state, p_stopped.ws = "running", dropped()
+p_stopped._read_ws()
+assert p_stopped.state == "running", f"a stop was reported as an error: {p_stopped.detail!r}"
 # the line is booked against the start of its own audio, with the length of it: the very
 # first turn of a session starts at position 0, which is a position like any other
 at, kind, text, secs, reply_to = booked_first[0]
@@ -941,6 +949,14 @@ assert not run_pipeline.looping("感谢主，感谢主，感谢主。")
 assert not run_pipeline.looping("And so Paul writes to the church in Corinth, reminding them "
                                 "that love is patient and love is kind.")
 assert not run_pipeline.looping(""), "an empty transcription is not a loop"
+# ... and short noise is one stray word that is not English, too short to compress (13 Dec)
+if run_pipeline.ENGLISH:
+    for noise in ("你 erst erst erst", "你 erst", "erst", "erst erst erst", "várias"):
+        assert run_pipeline.stray(noise), f"noise got through: {noise}"
+    for speech in ("Amen, amen, amen.", "Hallelujah!", "Okay.", "Bye guys. Bye.", "Thanks.",
+                   "Praying.", "God loved the world", "Google 传没有这个教育", "我们一起翻到John 3:16",
+                   "感谢主，感谢主", "6点", ""):
+        assert not run_pipeline.stray(speech), f"speech dropped as noise: {speech}"
 
 # the drop happens where the pipeline drops stale transcriptions, and the turn is still
 # marked finished so the next partial for it is not recognised all over again

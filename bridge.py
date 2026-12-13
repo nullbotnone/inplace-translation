@@ -690,10 +690,11 @@ class Pipeline:
                     self.mic.close()
                 self.mic = None
             self.level = 0.0
-            if self.ws:
+            # Forgotten before it is closed, so _read_ws sees a stop, not a pipeline that died.
+            ws, self.ws = self.ws, None
+            if ws:
                 with contextlib.suppress(Exception):
-                    self.ws.close()
-                self.ws = None
+                    ws.close()
         for name in ("proc", "omni"):          # the pipeline, then the audio model behind it
             child = getattr(self, name)
             if child:
@@ -803,8 +804,9 @@ class Pipeline:
         # translations, seconds after this thread booked them.
         heard_id = turn_heard = spoken_heard = None
         captioned = None             # the heard line put on the projector as it was said
+        ws = self.ws                 # stop() clears self.ws first: a socket we were told to drop
         try:
-            for msg in self.ws:
+            for msg in ws:
                 ev = json.loads(msg)
                 t = ev.get("type", "")
                 # GA calls it response.output_audio.delta; older builds response.audio.delta
@@ -872,14 +874,14 @@ class Pipeline:
                            text, spoken_len / (RATE * 2), reply_to)
                     spoken_at, spoken_len, spoken_heard = None, 0, None
         except Exception as exc:
-            if self.state == "running":
+            if self.state == "running" and self.ws is ws:
                 self._set("error", f"lost the pipeline: {exc}")
         else:
             # The loop ending without raising means the far end hung up: the pipeline exited,
             # or it was another copy on :8765 that this bridge had attached to. Nothing else
             # notices. Left alone the console says "translating" over a dead socket, with a
             # level meter still moving and not one word ever reaching a phone.
-            if self.state == "running":
+            if self.state == "running" and self.ws is ws:
                 self._set("error", "the pipeline closed the connection; restart to reconnect")
         finally:
             speaking.clear()
