@@ -57,18 +57,44 @@
   // heard line it answers.
   const heard = new Map();
   // One steady size, set by the window: two lines of translation (1.2 line-height each), plus
-  // one line of original at half size when it is shown. Only a caption that would not fit at
-  // that size shrinks, rather than losing its beginning off the top. Heights are summed from
+  // one line of original at half size when it is shown. A long caption is shown in pieces that
+  // each fit at that size (pieces() below); only one that still would not fit (a resize, a long
+  // original) shrinks, rather than losing its beginning off the top. Heights are summed from
   // the children: overflow above a centred flex box never shows up in scrollHeight.
+  const room = () => cap.clientHeight - parseFloat(getComputedStyle(cap).paddingTop) * 2;
+  const steady = () => room() / ($("showsrc").checked ? 3 : 2.4);
+  const fits = () => src.offsetHeight + out.offsetHeight <= room();
   const fit = () => {
-    const room = cap.clientHeight - parseFloat(getComputedStyle(cap).paddingTop) * 2;
-    let lo = 10, hi = room / ($("showsrc").checked ? 3 : 2.4);
+    let lo = 10, hi = steady();
     while (hi - lo > 0.5) {
       const size = (lo + hi) / 2;
       cap.style.fontSize = `${size}px`;
-      if (src.offsetHeight + out.offsetHeight <= room) lo = size; else hi = size;
+      if (fits()) lo = size; else hi = size;
     }
     cap.style.fontSize = `${lo}px`;
+  };
+  // Splits text into the longest pieces that fit at the steady size, each ending at a space or
+  // punctuation when one falls in its second half. Measured in place; the caller restores.
+  const BREAK = /[\s,.;:!?，。；：！？、）)]/;
+  const pieces = (text) => {
+    cap.style.fontSize = `${steady()}px`;
+    const parts = [];
+    while (text) {
+      out.textContent = text;
+      if (fits()) { parts.push(text); break; }
+      let lo = 1, hi = text.length;            // the longest prefix that fits is lo chars
+      while (hi - lo > 1) {
+        const n = (lo + hi) >> 1;
+        out.textContent = text.slice(0, n);
+        if (fits()) lo = n; else hi = n;
+      }
+      let cut = lo;
+      while (cut > lo / 2 && !BREAK.test(text[cut - 1])) cut--;
+      if (cut <= lo / 2) cut = lo;
+      parts.push(text.slice(0, cut).trim());
+      text = text.slice(cut).trim();
+    }
+    return parts;
   };
   addEventListener("resize", fit);
   const es = new EventSource("/subs?live=1");
@@ -81,14 +107,31 @@
     heard.delete(line.id); heard.set(line.id, line.text);     // a re-transcription updates it
     if (heard.size > 20) heard.delete(heard.keys().next().value);
   } catch (error) { console.error("Bad subtitle event", error); } };
-  es.addEventListener("caption", (event) => { try {
-    const line = JSON.parse(event.data);
-    src.textContent = $("showsrc").checked ? heard.get(line.reply_to) ?? "" : "";
-    out.textContent = line.text;
+  // Pieces wait their turn: each but a caption's last stays PIECE_MS, and the last stays until
+  // the next caption, or is cleared once the preacher stops.
+  const PIECE_MS = 5000;
+  const queue = [];
+  const show = () => {
+    const piece = queue.shift();
+    src.textContent = $("showsrc").checked ? piece.src : "";
+    out.textContent = piece.text;
     fit();
     clearTimeout(clearTimer);
-    clearTimer = setTimeout(() => { src.textContent = out.textContent = ""; },
-                            CLEAR_AFTER_MS);
+    // ponytail: halves the wait once a later caption is waiting; drop stale pieces if the room still falls behind
+    const behind = queue.length && queue.at(-1).line !== piece.line;
+    if (queue.length) setTimeout(show, behind ? PIECE_MS / 2 : PIECE_MS);
+    else clearTimer = setTimeout(() => { src.textContent = out.textContent = ""; }, CLEAR_AFTER_MS);
+  };
+  es.addEventListener("caption", (event) => { try {
+    const line = JSON.parse(event.data);
+    const original = $("showsrc").checked ? heard.get(line.reply_to) ?? "" : "";
+    const shown = [src.textContent, out.textContent];
+    src.textContent = original;
+    const parts = pieces(line.text);
+    [src.textContent, out.textContent] = shown;
+    const waiting = queue.length > 0;          // a piece of the last caption is still on its timer
+    queue.push(...parts.map((text) => ({ line, src: original, text })));
+    if (!waiting) show();
   } catch (error) { console.error("Bad caption event", error); } });
 
   // Document Picture-in-Picture: a window that stays above everything, a fullscreen
