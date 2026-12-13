@@ -211,7 +211,10 @@ losing its beginning.
      as the listener QR code. The browser only allows floating windows on a secure origin, and a
      plain local address is not one, so do this once per browser: open
      `chrome://flags/#unsafely-treat-insecure-origin-as-secure` (`edge://flags/...` in Edge),
-     add `http://<this Mac's address>:8000`, set it to **Enabled**, and relaunch.
+     add `http://<this Mac's address>:8000`, set it to **Enabled**, and relaunch. Type the
+     address with dots, exactly as the caption page's address bar shows it. After the relaunch
+     Chrome shows a yellow "unsupported command-line flag" bar on every start; that only
+     means the flag is on, and you can close it.
 2. Click **Float captions** and drag the strip to the bottom of the projector screen.
 3. Start the slideshow. The window stays on top. Closing it puts the captions back in the tab.
 
