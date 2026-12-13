@@ -66,7 +66,7 @@ already hears the preacher, so each translation appears as soon as it exists rat
 waiting for the voice. Drag the strip onto the projector screen and size it there.
 
 It needs Chrome or Edge. A separate presentation computer opens the `https://` caption
-address shown under the button and accepts this Mac's certificate once; the
+address shown under the button and clicks past a certificate warning once; the
 [technical guide](TECHNICAL_GUIDE.md#captions-over-the-slides) has the steps.
 
 ## Settings that matter most

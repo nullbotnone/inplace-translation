@@ -1290,12 +1290,6 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/captions":
             # Not localhost-only: the slideshow often runs on another computer in the room.
             self.send_file("captions.html", "text/html; charset=utf-8")
-        elif path == "/captions.crt":
-            # The certificate only, for the slideshow computer to trust; the key never leaves.
-            if tls_ready:
-                self.send_file("../tls/cert.pem", "application/x-x509-ca-cert")
-            else:
-                self.send_error(404)
         elif path == "/admin":
             if self.local_only():
                 self.send_file("admin.html", "text/html; charset=utf-8")
@@ -1458,7 +1452,7 @@ tls_ready = False
 
 def tls_cert(ip):
     """A self-signed certificate for this Mac's address, made once and again only when the
-    address changes, because the slideshow computer has to accept or trust it each time."""
+    address changes, because the slideshow computer has to click past its warning each time."""
     TLS_DIR.mkdir(exist_ok=True)
     cert, key, made_for = TLS_DIR / "cert.pem", TLS_DIR / "key.pem", TLS_DIR / "ip.txt"
     if not (cert.exists() and made_for.exists() and made_for.read_text() == ip):

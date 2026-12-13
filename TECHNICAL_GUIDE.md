@@ -211,18 +211,14 @@ losing its beginning.
      console shows under the button. Floating windows need a secure origin, so the bridge
      serves the captions over HTTPS on port 8443 as well, with a certificate it makes for
      itself in `tls/` on first start (phones stay on plain HTTP). The browser warns about the
-     certificate the first time: choose **Advanced**, then **Proceed**. If the floating window
-     still closes as soon as it opens, trust the certificate instead: download
-     **https://&lt;this Mac's address&gt;:8443/captions.crt** on that computer, then on a Mac open
-     it in Keychain Access, double-click it and set *Trust* to **Always Trust**; on Windows,
-     double-click it, **Install Certificate**, *Local Machine*, and place it in **Trusted Root
-     Certification Authorities**. Restart the browser. The `chrome://flags` insecure-origin
+     certificate the first time: choose **Advanced**, then **Proceed**. That is all it needs;
+     nothing has to be installed. The `chrome://flags` insecure-origin
      exception does not work for this: Chrome opens the window and shuts it at once.
 2. Click **Float captions** and drag the strip to the bottom of the projector screen.
 3. Start the slideshow. The window stays on top. Closing it puts the captions back in the tab.
 
 The certificate is made again if this Mac's address changes, and the other computer then has
-to accept or trust the new one; reserving the address in the router avoids that. The
+to click **Proceed** again; reserving the address in the router avoids that. The
 floating window is opaque and has a thin title bar; that is the
 browser's, not this page's. Firefox and Safari do not support it.
 
