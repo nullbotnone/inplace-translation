@@ -57,6 +57,7 @@
            box-shadow:0 0 10px currentColor}
   .state[data-s=running]{color:var(--ok)} .state[data-s=running] i{animation:pulse 2s infinite}
   .state[data-s=starting]{color:var(--warn)} .state[data-s=starting] i{animation:pulse .8s infinite}
+  .state[data-s=degraded]{color:var(--warn)}
   .state[data-s=stopped]{color:var(--dim)}
   .state[data-s=error]{color:var(--bad)}
   @keyframes pulse{50%{opacity:.3}}
@@ -444,7 +445,8 @@ const HTML_LANG = { zh: "zh-CN", tw: "zh-TW", en: "en" };
 
 /* Strings the server or the meters produce at runtime, which no data- attribute can carry. */
 const STR = {
-  zh: { stopped:"已停止", starting:"启动中", running:"运行中", error:"出错", nolink:"控制台连接中断",
+  zh: { stopped:"已停止", starting:"启动中", running:"运行中", degraded:"仅字幕", error:"出错", nolink:"控制台连接中断",
+        audioout:"音频编码器不可用，字幕仍可使用。点击“重启”以重试音频。",
         sysdefault:"系统默认", rescanned:"设备已重新扫描", omniignores:"Qwen3-Omni 直接处理语音，讲员语言、语言模型与上下文设定均不适用。", omnilang:"听众听到{b}。讲道语言由模型自动侦测。", saved:"已保存", glossarysaved:"词表已保存", exampleadded:"示例已插入。请依贵会需要修改后保存。",
         copied:"听众链接已复制", copyfailed:"复制失败，请手动选取链接。", cleared:"字幕已清空",
         requestfailed:"操作失败，请检查控制台连接。", glossarycount:"{n} 个字符",
@@ -459,7 +461,8 @@ const STR = {
         female:"女声", male:"男声",
         voicehint:"只提供听众语言的声音。更改语言或声音后会自动重启。",
         qwen3voice:"Qwen3-TTS 只有一种声音，无法选择。" },
-  tw: { stopped:"已停止", starting:"啟動中", running:"執行中", error:"出錯", nolink:"控制台連線中斷",
+  tw: { stopped:"已停止", starting:"啟動中", running:"執行中", degraded:"僅字幕", error:"出錯", nolink:"控制台連線中斷",
+        audioout:"音訊編碼器無法使用，字幕仍可使用。點選「重啟」以重試音訊。",
         sysdefault:"系統預設", rescanned:"裝置已重新掃描", omniignores:"Qwen3-Omni 直接處理語音，講員語言、語言模型與上下文設定均不適用。", omnilang:"聽眾聽到{b}。講道語言由模型自動偵測。", saved:"已儲存", glossarysaved:"詞表已儲存", exampleadded:"範例已插入。請依貴會需要修改後儲存。",
         copied:"聽眾連結已複製", copyfailed:"複製失敗，請手動選取連結。", cleared:"字幕已清空",
         requestfailed:"操作失敗，請檢查控制台連線。", glossarycount:"{n} 個字元",
@@ -474,7 +477,8 @@ const STR = {
         female:"女聲", male:"男聲",
         voicehint:"只提供聽眾語言的聲音。更改語言或聲音後會自動重啟。",
         qwen3voice:"Qwen3-TTS 只有一種聲音，無法選擇。" },
-  en: { stopped:"stopped", starting:"starting", running:"running", error:"error",
+  en: { stopped:"stopped", starting:"starting", running:"running", degraded:"text only", error:"error",
+        audioout:"Audio encoder unavailable. Captions still work. Use Restart to retry audio.",
         nolink:"console disconnected", sysdefault:"System default", rescanned:"Device list refreshed", omniignores:"Qwen3-Omni processes the audio directly. The spoken language, language model and context settings do not apply.", omnilang:"Listeners hear {b}. The audio model detects the spoken language automatically.", saved:"Saved",
         glossarysaved:"Glossary saved", exampleadded:"Example inserted. Edit it for your congregation, then save.", restarting:"Restarting. Loading the models takes a minute.",
         copied:"Listener link copied", copyfailed:"Copy failed. Select the link manually.", cleared:"Transcript cleared",
@@ -570,11 +574,12 @@ function labels() {
 
 /* Status-driven, runs on every heartbeat. Touches text and values, never option lists. */
 function paint() {
+  const s = current;
+  const degraded = s?.state === "degraded";
   $("restarthint").textContent = restartPending ? t("restartneeded") : "";
   $("restarthint").className = "hint" + (restartPending ? " warn" : "");
-  $("restartbtn").className = restartPending ? "attention" : "";
+  $("restartbtn").className = restartPending || degraded ? "attention" : "";
 
-  const s = current;
   const warning = s?.config_warning ? t("configwarning") : "";
   const warningEl = $("configwarning");
   if (warningEl.textContent !== warning) warningEl.textContent = warning;
@@ -586,7 +591,8 @@ function paint() {
   // with the pipeline already gone, and pressing Stop on that does nothing at all.
   const state = s ? s.state : "stopped";
   const dead = linkLost || !s || busyAction !== null;
-  $("startbtn").disabled = dead || state === "running" || state === "starting";
+  const translating = state === "running" || degraded;
+  $("startbtn").disabled = dead || translating || state === "starting";
   $("stopbtn").disabled = dead || !s.stoppable;
   $("restartbtn").disabled = dead || state === "starting";
   ["startbtn", "stopbtn", "restartbtn"].forEach((id) =>
@@ -640,7 +646,7 @@ function paint() {
     : t("direction").replace("{a}", from).replace("{b}", into);
   $("langhint").className = "hint" + (!omni && (same || maybeSame) ? " warn" : "");
 
-  $("detail").textContent = s.detail || "";
+  $("detail").textContent = degraded ? t("audioout") : s.detail || "";
   $("listeners").textContent = s.listeners;
   $("listenersbrief").textContent = s.listeners;
   $("url").textContent = s.url;
@@ -657,10 +663,10 @@ function paint() {
 
   $("level").style.width = Math.min(100, s.level * 140) + "%";
   $("level").className = s.level > .92 ? "hot" : s.level < .02 ? "quiet" : "";
-  const micState = s.state !== "running" ? t("micprompt")
+  const micState = !translating ? t("micprompt")
     : s.level < .02 ? t("micsilent") : s.level > .92 ? t("micclip") : t("micgood");
   $("levelhint").textContent = micState;
-  $("micbrief").textContent = s.state !== "running" ? t("micstandby")
+  $("micbrief").textContent = !translating ? t("micstandby")
     : s.level < .02 ? t("micnone") : s.level > .92 ? t("micloud") : t("micokbrief");
 
   // Don't fight the operator's cursor: only fill fields they aren't editing.

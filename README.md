@@ -89,7 +89,8 @@ address shown under the button and clicks past a certificate warning once; the
   underrun and gradually lowers the extra buffer after stable turns.
 
 Most model or voice changes require a restart; the console tells you when. Microphone,
-glossary, target language, and voice-buffer changes apply live where possible.
+glossary, target language, and voice-buffer changes apply live where possible. If the
+console shows **Text only**, captions still work. Use **Restart** to retry the audio encoder.
 
 ## Important limits
 
@@ -125,6 +126,7 @@ node tests/check_console.js
 node tests/check_captions.js
 python3 tests/test_early_captions.py
 python3 tests/test_settings.py
+python3 tests/check_encoder_recovery.py  # uses macOS speech and FFmpeg, not a microphone or models
 python3 tests/check_caption_pipeline.py  # in the installed speech-to-speech virtualenv
 ```
 
