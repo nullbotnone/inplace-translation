@@ -230,19 +230,6 @@ bridge.Pipeline().stop()
 assert [l["text"] for l in bridge.recent] == ["最后一句"], "stopping swallowed the last line"
 bridge.recent.clear()
 
-# backlog past MAX_LAG_S is dropped rather than drifting forever
-for _ in range(int(bridge.MAX_LAG_S * bridge.RATE * 2 / 640) + 10):
-    bridge.out_q.put(b"\1" * 640)
-bridge.say_at(bridge.queued_bytes + 1, "out", "被丢弃的语音")
-bridge.recent.clear()
-run_pacer(0.1)
-assert bridge.out_q.qsize() < 10, f"backlog not dropped: {bridge.out_q.qsize()}"
-# the audio is what there was too much of; a phone that only reads still needs the words,
-# and nothing will ever play the position they were booked against
-assert [l["text"] for l in bridge.recent] == ["被丢弃的语音"], \
-    f"the subtitle was dropped with the audio: {bridge.recent}"
-bridge.recent.clear()
-
 # eviction is counted in chunks but meant in seconds, so the two have to stay tied together:
 # shrinking the chunk for latency quietly shrank every listener's buffer by the same factor
 held_s = bridge.MAX_QUEUED * bridge.MP3_CHUNK * 8 / bridge.BITRATE

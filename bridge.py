@@ -327,7 +327,7 @@ out_q = queue.Queue()             # translated PCM, chunked
 # the translator, who is several sentences ahead.
 audio_lock = threading.Lock()
 queued_bytes = 0                  # handed to the pacer
-played_bytes = 0                  # handed on to the encoder, at wall-clock rate
+played_bytes = 0                  # translated PCM handed to the encoder or skipped on overflow
 stream_pcm_bytes = 0              # all PCM handed on, including silence between translations
 booked = []                       # [(at_byte, subtitle args)] waiting for the voice to reach it
 revoked_audio = []                # unsent PCM ranges, silenced without shifting the clock
@@ -365,7 +365,7 @@ def queue_audio(chunk, *, audible_offset=None, line_id=None):
         queued_bytes += len(chunk)
         if audible_offset is not None:
             audible_marks.append((at + audible_offset, line_id))
-    out_q.put(chunk)
+        out_q.put(chunk)
     return at
 
 
@@ -1226,25 +1226,26 @@ def pacer(stdin, stop=None):
     t0, n = time.monotonic(), 0
     starved = 0                   # blocks of silence written while a turn was still speaking
     while not (stop and stop.is_set()):
-        while len(buf) - pos < BLOCK * 2 and not out_q.empty():
-            buf, pos = buf[pos:] + out_q.get_nowait(), 0
-        # ponytail: drop oldest on backlog. A faster speaker than the TTS drifts forever
-        # otherwise. Upgrade path if this fires often: shrink chat_size, faster TTS.
-        # In bytes, not items: a queued item is lead_ms of speech, or the tail of a turn.
-        with out_q.mutex:
-            queued = sum(len(chunk) for chunk in out_q.queue)
-        if queued + len(buf) - pos > MAX_LAG_S * RATE * 2:
-            print("!! backlog, dropping audio", flush=True)
-            with out_q.mutex:
-                out_q.queue.clear()
-            # Nothing will ever play those bytes, so nothing would ever publish the subtitles
-            # booked against them. Catch the stream position up to what was dropped.
-            with audio_lock:
+        stranded = None
+        with audio_lock:
+            # The byte gap includes both the queue and the unread part of buf. Drop them
+            # with their bookings before a producer can append bytes beyond this boundary.
+            if queued_bytes - played_bytes > MAX_LAG_S * RATE * 2:
+                while not out_q.empty():
+                    out_q.get_nowait()
+                buf, pos, starved = b"", 0, 0
                 played_bytes = queued_bytes
                 revoked_audio.clear()
                 audible_marks.clear()
+                stranded, booked[:] = booked[:], []
+            else:
+                while len(buf) - pos < BLOCK * 2 and not out_q.empty():
+                    buf, pos = buf[pos:] + out_q.get_nowait(), 0
+        if stranded is not None:
+            print("!! backlog, dropping audio", flush=True)
             trace.mark("audio_backlog_drop")
-            flush_booked()
+            for _, line in stranded:
+                publish_booking(line)
         if len(buf) - pos >= BLOCK * 2:
             chunk, pos, starved = buf[pos:pos + BLOCK * 2], pos + BLOCK * 2, 0
             # Only translated audio moves the stream position; the silence between sentences
@@ -1281,7 +1282,7 @@ def pacer(stdin, stop=None):
             # the generator fell behind the room: this silence lands inside a word. The
             # operator's fix is the voice buffer, and they cannot reach for it if the only
             # symptom is a voice that stutters once a sermon.
-            starved += speaking.is_set()
+            starved += stranded is None and speaking.is_set()
             if starved == STARVED_BLOCKS:
                 ran_dry.set()
                 trace.mark("audio_underrun")
