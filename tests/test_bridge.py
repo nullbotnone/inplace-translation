@@ -927,33 +927,39 @@ assert run_pipeline.PiperTTSHandlerArguments().piper_voice in \
     [v for langs in bridge.VOICES["piper"].values() for v in langs], \
     "the pipeline's default Piper voice is not one the console offers"
 
-# Whisper fills a clip with no speech in it by looping one word, and that would be
-# translated and spoken over the sermon. The tell is how well the text compresses.
-assert run_pipeline.looping("wires, " * 12 + "wires wires, wires wires"), "the wires got through"
-assert run_pipeline.looping("谢谢观看" * 15)
-assert not run_pipeline.looping("Amen, amen, amen.")
-assert not run_pipeline.looping("感谢主，感谢主，感谢主。")
-assert not run_pipeline.looping("And so Paul writes to the church in Corinth, reminding them "
-                                "that love is patient and love is kind.")
-assert not run_pipeline.looping(""), "an empty transcription is not a loop"
-# ... and short noise is one stray word that is not English, too short to compress (13 Dec)
-if run_pipeline.ENGLISH:
-    for noise in ("你 erst erst erst", "你 erst", "erst", "erst erst erst", "várias"):
-        assert run_pipeline.stray(noise), f"noise got through: {noise}"
-    for speech in ("Amen, amen, amen.", "Hallelujah!", "Okay.", "Bye guys. Bye.", "Thanks.",
-                   "Praying.", "God loved the world", "Google 传没有这个教育", "我们一起翻到John 3:16",
-                   "感谢主，感谢主", "6点", ""):
-        assert not run_pipeline.stray(speech), f"speech dropped as noise: {speech}"
+def check_transcription_filter(emit):
+    """The dropped-turn review found that dictionary misses erased legitimate speech."""
+    for speech in (
+        "Habakkuk.", "Nebuchadnezzar.", "Qingdao.", "去 Qingdao。", "Habakkuk, Habakkuk, Habakkuk.",
+        "Amen.", "Amen, amen, amen.", "Hallelujah!", "Okay.", "Bye guys. Bye.", "Thanks.", "Praying.",
+        "God loved the world", "Google 传没有这个教育", "我们一起翻到John 3:16", "这个词是 várias。",
+        "感谢主，感谢主", "感谢主，感谢主，感谢主。", "6点", "",
+        "And so Paul writes to the church in Corinth, reminding them that love is patient and love is kind.",
+    ):
+        assert emit(speech), f"speech dropped as noise: {speech!r}"
+    for noise in (
+        "你 erst erst erst", "你 erst", "erst", "erst erst erst", "várias", "你，Erst、erst。", "Va\u0301rias!",
+        "wires, " * 12 + "wires wires, wires wires", "谢谢观看" * 15,
+    ):
+        assert not emit(noise), f"noise reached the translator: {noise!r}"
 
-# the drop happens where the pipeline drops stale transcriptions, and the turn is still
-# marked finished so the next partial for it is not recognised all over again
+
 class Output:
-    def __init__(self, text): self.text = text
-handler = stt_mod.BaseSTTHandler()
-handler.marked = []
-assert handler.should_emit_output(Output("wires, " * 12)) is False, "a loop reached the translator"
-assert handler.marked, "the looping turn was never marked finished"
-assert handler.should_emit_output(Output("Amen.")) is True, "real speech was dropped"
+    def __init__(self, text):
+        self.text = text
+
+
+def emit_transcription(text):
+    handler = stt_mod.BaseSTTHandler()
+    handler.marked = []
+    output = Output(text)
+    accepted = handler.should_emit_output(output)
+    # A rejected final must still finish the turn so a later partial cannot reopen it.
+    assert handler.marked == ([] if accepted else [output])
+    return accepted
+
+
+check_transcription_filter(emit_transcription)
 
 # ... and the prompt says the same two, so a mis-heard utterance is still translated as one
 # of ours rather than left open to any language at all
