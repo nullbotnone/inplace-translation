@@ -124,6 +124,7 @@ node tests/check_listener.js
 node tests/check_console.js
 node tests/check_captions.js
 python3 tests/test_early_captions.py
+python3 tests/test_settings.py
 python3 tests/check_caption_pipeline.py  # in the installed speech-to-speech virtualenv
 ```
 

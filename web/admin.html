@@ -129,6 +129,8 @@
   .row .narrow{flex:0 0 calc((100% - 1.6rem) / 3)}
   .hint{margin:0;font-size:.8rem;color:var(--dim)}
   .hint.warn{color:var(--warn)}
+  #configwarning:not(:empty){margin-top:1rem;padding:.75rem 1rem;border:1px solid var(--line-strong);
+                              border-radius:14px;background:var(--surface);font-size:.88rem}
 
   .meter{height:.6rem;border-radius:999px;background:var(--surface-2);overflow:hidden;margin:.65rem 0 .45rem;
          box-shadow:inset 0 0 0 1px var(--line)}
@@ -216,6 +218,7 @@
   <span class="grow"></span>
   <p class="hint" id="detail"></p>
 </div>
+<p class="hint warn" id="configwarning" role="status"></p>
 
 <section class="readiness" aria-label="Service readiness">
   <div class="signal">
@@ -445,6 +448,8 @@ const STR = {
         sysdefault:"系统默认", rescanned:"设备已重新扫描", omniignores:"Qwen3-Omni 直接处理语音，讲员语言、语言模型与上下文设定均不适用。", omnilang:"听众听到{b}。讲道语言由模型自动侦测。", saved:"已保存", glossarysaved:"词表已保存", exampleadded:"示例已插入。请依贵会需要修改后保存。",
         copied:"听众链接已复制", copyfailed:"复制失败，请手动选取链接。", cleared:"字幕已清空",
         requestfailed:"操作失败，请检查控制台连接。", glossarycount:"{n} 个字符",
+        configwarning:"部分已保存的设定无法读取。请在启动前检查备用设定。保存更改会替换 config.json。",
+        configsavefailed:"未能保存设定。请检查 sermon.log。",
         restarting:"正在重启。模型加载约需一分钟。", restartneeded:"需要重启：刚才更改的设定要重启后才会生效。",
         micprompt:"请对麦克风讲话，音量条应有反应。", micgood:"输入音量正常。", micstandby:"启动后检查输入", micnone:"未检测到输入", micokbrief:"输入正常", micloud:"输入过大",
         micsilent:"未侦测到音频输入，请检查线路与所选设备。", micclip:"输入音量过载，请调低音控台的输出电平。",
@@ -458,6 +463,8 @@ const STR = {
         sysdefault:"系統預設", rescanned:"裝置已重新掃描", omniignores:"Qwen3-Omni 直接處理語音，講員語言、語言模型與上下文設定均不適用。", omnilang:"聽眾聽到{b}。講道語言由模型自動偵測。", saved:"已儲存", glossarysaved:"詞表已儲存", exampleadded:"範例已插入。請依貴會需要修改後儲存。",
         copied:"聽眾連結已複製", copyfailed:"複製失敗，請手動選取連結。", cleared:"字幕已清空",
         requestfailed:"操作失敗，請檢查控制台連線。", glossarycount:"{n} 個字元",
+        configwarning:"部分已儲存的設定無法讀取。請在啟動前檢查備用設定。儲存變更會取代 config.json。",
+        configsavefailed:"未能儲存設定。請檢查 sermon.log。",
         restarting:"正在重啟。模型載入約需一分鐘。", restartneeded:"需要重啟：剛才更改的設定要重啟後才會生效。",
         micprompt:"請對麥克風講話，音量條應有反應。", micgood:"輸入音量正常。", micstandby:"啟動後檢查輸入", micnone:"未偵測到輸入", micokbrief:"輸入正常", micloud:"輸入過大",
         micsilent:"未偵測到音訊輸入，請檢查線路與所選裝置。", micclip:"輸入音量過載，請調低音控台的輸出電平。",
@@ -472,6 +479,8 @@ const STR = {
         glossarysaved:"Glossary saved", exampleadded:"Example inserted. Edit it for your congregation, then save.", restarting:"Restarting. Loading the models takes a minute.",
         copied:"Listener link copied", copyfailed:"Copy failed. Select the link manually.", cleared:"Transcript cleared",
         requestfailed:"Request failed. Check the console connection.", glossarycount:"{n} characters",
+        configwarning:"Some saved settings could not be loaded. Review the fallback settings before starting. Saving changes replaces config.json.",
+        configsavefailed:"Settings were not saved. Check sermon.log.",
         restartneeded:"Restart required — the setting you just changed takes effect after restarting.",
         micprompt:"Speak into the microphone. The level meter should respond.", micgood:"Input level is normal.", micstandby:"Check after starting", micnone:"No input detected", micokbrief:"Input looks good", micloud:"Input too loud",
         micsilent:"No audio input detected. Check the cable and the selected device.",
@@ -566,6 +575,9 @@ function paint() {
   $("restartbtn").className = restartPending ? "attention" : "";
 
   const s = current;
+  const warning = s?.config_warning ? t("configwarning") : "";
+  const warningEl = $("configwarning");
+  if (warningEl.textContent !== warning) warningEl.textContent = warning;
   if (linkLost) { $("state").dataset.s = "error"; $("statetext").textContent = t("nolink"); }
   else if (s) { $("state").dataset.s = s.state; $("statetext").textContent = t(s.state); }
 
@@ -780,7 +792,7 @@ CFG.forEach((key) => $(key).addEventListener("change", () => {
     toast("saved");
   }).catch((error) => {
     console.error(error);
-    toast("requestfailed");
+    toast("configsavefailed");
   });
 }));
 

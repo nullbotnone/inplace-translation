@@ -7,7 +7,7 @@ an operator console at http://localhost:8000/admin
 
     python3 bridge.py
 """
-import argparse, array, base64, contextlib, json, os, queue, re, secrets, signal, socket, subprocess, sys, threading, time
+import argparse, array, base64, contextlib, json, os, queue, re, secrets, signal, socket, subprocess, sys, tempfile, threading, time
 import urllib.error, urllib.parse, urllib.request
 from collections import deque
 from difflib import SequenceMatcher
@@ -141,7 +141,7 @@ BOUNDS = {"chat_size": (0, 8), "min_silence_ms": (32, 2000), "lead_ms": (200, 80
 
 def valid(key, value):
     if key in CHOICES:
-        return value in CHOICES[key]
+        return isinstance(value, str) and value in CHOICES[key]
     if key in BOUNDS:
         lo, hi = BOUNDS[key]
         return isinstance(value, int) and not isinstance(value, bool) and lo <= value <= hi
@@ -226,24 +226,58 @@ a different translation's wording -- still applies on top of this list:
 
 def load_config():
     cfg = dict(DEFAULTS)
-    if CONFIG_PATH.exists():
-        saved = json.loads(CONFIG_PATH.read_text())
-        # Only if it has one: .get() on a config written without a target invents
-        # target=None, which is then rejected and complained about as if it had been typed.
-        if "target" in saved:
-            saved["target"] = LEGACY_TARGET.get(saved["target"], saved["target"])
-        for key, value in saved.items():
-            if key in DEFAULTS and valid(key, value):
-                cfg[key] = value
-            elif key in DEFAULTS:
-                print(f"!! ignoring {key}={value!r} in config.json", flush=True)
+    try:
+        saved = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return cfg, False
+    except OSError as exc:
+        print(f"!! cannot read config.json; using defaults: {exc.strerror}", flush=True)
+        return cfg, True
+    except (ValueError, RecursionError):
+        print("!! invalid JSON in config.json; using defaults", flush=True)
+        return cfg, True
+    if not isinstance(saved, dict):
+        print("!! config.json must contain a JSON object; using defaults", flush=True)
+        return cfg, True
+    invalid = set()
+    for key, value in saved.items():
+        if key not in DEFAULTS:
+            continue
+        if key == "target" and isinstance(value, str):
+            value = LEGACY_TARGET.get(value, value)
+        if valid(key, value):
+            cfg[key] = value
+        else:
+            invalid.add(key)
     # A config saved before voices existed, or one hand-edited into a mismatch, would ask
     # Kokoro to read Chinese in an American voice, which comes out as nothing -- or hand
     # Piper a Kokoro name, which is not a model it can load at all.
     offered = voices_for(cfg)
     if offered and cfg["voice"] not in offered:
         cfg["voice"] = DEFAULT_VOICE[cfg["tts"]][cfg["target"]]
-    return cfg
+        if "voice" in saved:
+            invalid.add("voice")
+    if invalid:
+        print(f"!! using fallback settings for {', '.join(sorted(invalid))} in config.json", flush=True)
+    return cfg, bool(invalid)
+
+
+def save_config(cfg):
+    # Replacement is atomic only within one filesystem; a crash before it leaves the old file.
+    path = CONFIG_PATH
+    tmp = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
+                                         prefix=f".{path.name}.", delete=False) as f:
+            tmp = Path(f.name)
+            json.dump(cfg, f, indent=2)
+            f.write("\n")
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    finally:
+        if tmp is not None:
+            tmp.unlink(missing_ok=True)
 
 
 def voices_for(cfg):
@@ -598,7 +632,8 @@ class Pipeline:
     """Supervises `speech-to-speech serve` and the WebSocket session against it."""
 
     def __init__(self):
-        self.cfg = load_config()
+        self.cfg, self.config_warning = load_config()
+        self.config_lock = threading.Lock()
         self.state = "stopped"      # stopped | starting | running | error
         self.detail = ""
         self.proc = self.ws = self.mic = self.omni = None
@@ -616,7 +651,10 @@ class Pipeline:
 
     # ---------------------------------------------------------------- status
     def status(self):
-        return {"state": self.state, "detail": self.detail, "config": self.cfg,
+        with self.config_lock:
+            cfg, config_warning = self.cfg, self.config_warning
+        return {"state": self.state, "detail": self.detail, "config": cfg,
+                "config_warning": config_warning,
                 "listeners": audio.count(), "level": round(self.level, 3),
                 "stoppable": self.stoppable(),
                 "url": f"http://{lan_ip()}:{HTTP_PORT}/",
@@ -1067,21 +1105,22 @@ class Pipeline:
     # ---------------------------------------------------------------- config
     def update(self, patch):
         """Returns True when the change needs a pipeline restart to take effect."""
-        changed = {k: v for k, v in patch.items()
-                   if k in DEFAULTS and v != self.cfg[k] and valid(k, v)}
-        # A voice belongs to one engine and speaks one language, so it is only ever valid
-        # against the pair it arrives with: an American voice handed Chinese text says
-        # nothing usable, and a Kokoro name is not a model Piper can load. Switching either
-        # therefore carries the voice with it -- and a voice is loaded when the pipeline
-        # starts, which is what makes even a plain target change restart it.
-        wanted = dict(self.cfg, **changed)
-        offered = voices_for(wanted)
-        if offered and wanted["voice"] not in offered:
-            changed.pop("voice", None)
-            if self.cfg["voice"] not in offered:
-                changed["voice"] = DEFAULT_VOICE[wanted["tts"]][wanted["target"]]
-        self.cfg.update(changed)
-        CONFIG_PATH.write_text(json.dumps(self.cfg, indent=2) + "\n")
+        with self.config_lock:
+            changed = {k: v for k, v in patch.items()
+                       if k in DEFAULTS and valid(k, v) and v != self.cfg[k]}
+            # A voice belongs to one engine and speaks one language, so it is only ever valid
+            # against the pair it arrives with. Switching either may require a different voice.
+            wanted = dict(self.cfg, **changed)
+            offered = voices_for(wanted)
+            if offered and wanted["voice"] not in offered:
+                changed.pop("voice", None)
+                if self.cfg["voice"] not in offered:
+                    changed["voice"] = DEFAULT_VOICE[wanted["tts"]][wanted["target"]]
+            if not changed:
+                return False
+            cfg = dict(self.cfg, **changed)
+            save_config(cfg)
+            self.cfg, self.config_warning = cfg, False
         if "device" in changed and self.state == "running":
             try:
                 self.open_mic()
@@ -1693,7 +1732,12 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/restart":
             threading.Thread(target=pipeline.restart, daemon=True).start()
         elif path == "/api/config":
-            return self.send_json({"restart_required": pipeline.update(data)})
+            try:
+                restart_required = pipeline.update(data)
+            except OSError as exc:
+                print(f"!! cannot save config.json: {exc.strerror}", flush=True)
+                return self.send_error(500, "Could not save settings")
+            return self.send_json({"restart_required": restart_required})
         elif path == "/api/glossary":
             GLOSSARY_PATH.write_text(data.get("text", ""))
             if pipeline.state == "running":

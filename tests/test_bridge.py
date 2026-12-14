@@ -607,7 +607,8 @@ p1.cfg = dict(bridge.DEFAULTS)
 
 # a hand-edited config.json with a bad value falls back instead of crashing at startup
 bridge.CONFIG_PATH.write_text(json.dumps({"source": "klingon", "target": "en", "chat_size": 3}))
-loaded = bridge.load_config()
+loaded, warned = bridge.load_config()
+assert warned, "a rejected saved value should warn the operator"
 assert loaded["source"] == bridge.DEFAULTS["source"], "bad value survived load"
 assert loaded["target"] == "en" and loaded["chat_size"] == 3, "good values were dropped"
 # ...including a config saved before voices existed, whose default voice speaks the wrong
@@ -618,7 +619,8 @@ assert loaded["voice"] == bridge.DEFAULT_VOICE[bridge.DEFAULTS["tts"]]["en"], \
 # a config written before 简体/繁體 was dropped still starts, quietly, on the same language
 for legacy in ("zh-Hans", "zh-Hant"):
     bridge.CONFIG_PATH.write_text(json.dumps({"target": legacy}))
-    assert bridge.load_config()["target"] == "zh", f"{legacy} did not migrate"
+    loaded, warned = bridge.load_config()
+    assert loaded["target"] == "zh" and not warned, f"{legacy} did not migrate quietly"
 
 # config: only known keys, persisted, and only model-ish changes demand a restart
 p = bridge.Pipeline()
