@@ -97,7 +97,8 @@ glossary, target language, and voice-buffer changes apply live where possible.
 - Small local models can mistranslate theological language. This is an accessibility aid,
   not the sermon of record.
 - Very long speech without pauses increases delay. A backlog over 20 seconds is dropped
-  so listeners can return to live audio.
+  from the queue and playback buffer so listeners can return to live audio. Captions for
+  the dropped speech still appear, without audio timing.
 - The experimental audio-in engine requires a 64 GB Mac and an additional large model.
 
 ## More documentation
@@ -115,6 +116,7 @@ glossary, target language, and voice-buffer changes apply live where possible.
 ```bash
 python3.12 tests/check_launch_agent.py  # uses installed Homebrew FFmpeg; no agent or microphone
 python3 tests/test_bridge.py
+python3 tests/test_audio_backlog.py
 python3 tests/check_pages.py
 node tests/check_listener.js
 node tests/check_console.js

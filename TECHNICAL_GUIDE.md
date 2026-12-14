@@ -512,9 +512,10 @@ downloads them again and the console sits on "starting" until it finishes.
 ## Self-check
 
 ```bash
-python3 tests/test_bridge.py   # pacing, backlog drop, listener eviction, subtitle fan-out, config
-                               # validation, clean shutdown on TERM/HUP, console refuses the LAN,
-                               # the mic watchdog, and the prompt and proxy the omni engine needs
+python3 tests/test_bridge.py   # pacing, listener eviction, subtitle fan-out, config validation,
+                               # clean shutdown on TERM/HUP, console refuses the LAN, the mic
+                               # watchdog, and the prompt and proxy the omni engine needs
+python3 tests/test_audio_backlog.py  # first fresh PCM block and subtitle timing after a drop
 python3 tests/check_pages.py   # every label in 简/繁/EN, both themes complete, no dead ids, the
                                # theme toggle always flips, and the console script runs against both
                                # engines (needs node)
