@@ -72,6 +72,31 @@ aged.caption('For God so loved the world.');
 aged.advance(4500); aged.caption('He gave his only Son.');
 aged.advance(500);
 assert.equal(aged.ids.out.textContent, 'He gave his only Son.', 'a caption already visible for five seconds must give way');
+
+const sentences = projector();
+sentences.caption('The light shines in the darkness.', 'translation:earlier');
+sentences.advance(100);
+sentences.caption('God is love.', 'translation:love');
+sentences.advance(100);
+sentences.caption('Abide in him.', 'translation:love');
+sentences.caption('Love one another.', 'translation:love');
+sentences.advance(2400);
+assert.equal(sentences.ids.out.textContent, 'God is love.', 'the arriving translation must start with its first sentence');
+sentences.advance(4999);
+assert.equal(sentences.ids.out.textContent, 'God is love.', 'another sentence in the same translation does not cut the reading hold');
+sentences.advance(1);
+assert.equal(sentences.ids.out.textContent, 'Abide in him.', 'the middle sentence must not be skipped');
+sentences.advance(5000);
+assert.equal(sentences.ids.out.textContent, 'Love one another.', 'the remaining sentence must be shown');
+sentences.caption('God abides in us.', 'translation:love');
+sentences.advance(2500);
+assert.equal(sentences.ids.out.textContent, 'Love one another.', 'a late sentence in the same response must not shorten the hold');
+sentences.caption('He gave his only Son.', 'translation:son');
+sentences.advance(2500);
+assert.equal(sentences.ids.out.textContent, 'He gave his only Son.', 'newer translations supersede the old response queue');
+sentences.advance(5000);
+assert.equal(sentences.ids.out.textContent, 'He gave his only Son.', 'pieces dropped from an older translation do not return');
+
 // A cancelled response must leave neither a visible piece nor a waiting one.
 const cancelled = projector();
 cancelled.caption('The light shines in the darkness.', 'translation:light');

@@ -49,7 +49,7 @@
   });
   if (window.top !== window) $("bar").hidden = true;
   // The room hears the preacher live, so captions do not wait for translated audio. A newer
-  // caption waits at most 2.5 seconds, giving the current piece up to five seconds on screen.
+  // translation waits at most 2.5 seconds; pieces of a single translation can get five seconds each.
   const CLEAR_AFTER_MS = 20000;
   let clearTimer;
   // The original is shown with its own translation, not as it is heard: by the time a
@@ -152,12 +152,14 @@
     src.textContent = original;
     const parts = pieces(line.text);
     [src.textContent, out.textContent] = shown;
-    queue.length = 0;
+    const continuesShown = line.id != null && line.id === shownId;
+    if (line.id == null || queue[0]?.line.id !== line.id) queue.length = 0;
     queue.push(...parts.map((text) => ({ line, src: original, text })));
     if (shownAt === undefined) show();
     else {
       const now = performance.now();
-      const deadline = Math.min(shownAt + PIECE_MS, now + LIVE_WAIT_MS, showAt ?? Infinity);
+      const deadline = Math.min(shownAt + PIECE_MS, continuesShown ? Infinity : now + LIVE_WAIT_MS,
+                                showAt ?? Infinity);
       clearTimeout(showTimer);
       showAt = deadline;
       showTimer = setTimeout(show, Math.max(0, deadline - now));

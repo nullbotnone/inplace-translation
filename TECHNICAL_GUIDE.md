@@ -222,9 +222,10 @@ speech, or iPhone and Android playback.
 
 `/captions` shows translations in large white type on black. The local cascade sends committed
 English before voice synthesis, including when an earlier translation is still in the voice queue.
-A displayed piece stays until five seconds on screen or 2.5 seconds after a newer caption arrives,
-whichever comes first. A newer caption replaces only stale waiting pieces. The phone transcript
-keeps every line; with audio on, new translations still follow the MP3 playhead.
+Sentences in the same translation wait their turn. A displayed piece stays until five seconds on
+screen or 2.5 seconds after a newer translation arrives, whichever comes first. A newer translation
+drops only waiting pieces of older translations. The phone transcript keeps every line; with audio
+on, new translations still follow the MP3 playhead.
 The projector clears after 20 seconds of silence. It starts empty, and stays empty after a reconnect, until
 the next sentence: earlier lines are never replayed onto the slides. Tick **Show original** to put the sentence it translates
 above it in smaller grey type; the browser remembers the choice. **Float captions** opens it in a Document

@@ -65,9 +65,9 @@ The room can read along without a phone. In the console's Listeners card, **Pop 
 captions** opens a strip that stays on top of a fullscreen slideshow and shows only the
 newest translation, with the original above it if you tick **Show original**. The room
 already hears the preacher, so committed English from the local cascade goes to the projector
-before voice synthesis. Newer captions replace stale waiting pieces, not the phone transcript.
-A displayed piece stays until five seconds on screen or 2.5 seconds after newer text arrives,
-whichever comes first.
+before voice synthesis. The projector shows the current translation’s sentences in order.
+A newer translation replaces older waiting pieces, not the phone transcript. A displayed piece
+stays until five seconds on screen or 2.5 seconds after a newer translation arrives, whichever comes first.
 Drag the strip onto the projector screen and size it there.
 
 It needs Chrome or Edge. A separate presentation computer opens the `https://` caption
