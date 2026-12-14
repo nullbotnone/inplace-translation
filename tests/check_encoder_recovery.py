@@ -76,7 +76,7 @@ def check(scratch):
         launches.append(child)
         return child
 
-    def run_session():
+    def run_session(*_startup):
         bridge.pipeline.ws = SpeechSession()
         bridge.pipeline._set("running", "translating")
         bridge.pipeline._read_ws()

@@ -652,12 +652,10 @@ class Pipeline:
         self.last_cb = 0.0          # when the mic last handed us a block
         self.capture_frames = 0
         self.capture_times = deque(maxlen=256)
-        self.lock = threading.Lock()
-        # Three threads open and close the mic now -- the console's thread through update()
-        # and rescan(), the heartbeat through check_mic(), and startup -- and PortAudio is
-        # torn right down and rebuilt in the middle of a rescan. Reentrant because both
-        # check_mic() and rescan() go on to call open_mic().
-        self.mic_lock = threading.RLock()
+        # Serialize lifecycle commands and every change to the live mic, including PortAudio
+        # rescans. Model readiness and the WebSocket handshake must not hold this lock.
+        self.lock = threading.RLock()
+        self._startup = None
 
     # ---------------------------------------------------------------- status
     def status(self):
@@ -691,40 +689,71 @@ class Pipeline:
         with self.lock:
             if self.state in ("starting", "running"):
                 return
-            self._set("starting", "launching pipeline")
-        threading.Thread(target=self._run, daemon=True).start()
+            if self.stoppable():
+                self.stop()
+            self._begin_start()
 
-    def _run(self):
+    def _begin_start(self):
+        self._startup = cancelled = threading.Event()
+        self._set("starting", "launching pipeline")
+        threading.Thread(target=self._run, args=(cancelled,), daemon=True).start()
+
+    def _run(self, cancelled):
         try:
-            if self.cfg["engine"] == "omni":
-                self._start_omni()
-            if not port_open(S2S_PORT):
-                self.proc = self._launch_pipeline()
-                self._set("starting", self._loading_message())
-                deadline = time.monotonic() + LOAD_TIMEOUT_S
-                while not port_open(S2S_PORT):
-                    if self.proc.poll() is not None:
-                        raise RuntimeError(f"pipeline exited with code {self.proc.returncode}")
-                    if time.monotonic() > deadline:
-                        raise RuntimeError("pipeline did not answer on :%d in time" % S2S_PORT)
-                    time.sleep(1)
-            else:
-                self._set("starting", "attaching to a pipeline already on :%d" % S2S_PORT)
+            if cancelled.is_set():
+                return
+            if self.cfg["engine"] == "omni" and not self._wait_for_server(
+                    cancelled, "omni", OMNI_PORT, "an audio model", self._launch_omni,
+                    lambda: "loading the audio model (38.8 GB)"):
+                return
+            if cancelled.is_set() or not self._wait_for_server(
+                    cancelled, "proc", S2S_PORT, "a pipeline", self._launch_pipeline, self._loading_message):
+                return
 
             from websockets.sync.client import connect
-            self.ws = connect(f"ws://127.0.0.1:{S2S_PORT}/v1/realtime", max_size=None)
-            self.capture_frames = 0
-            self.capture_times.clear()
-            self.apply_instructions()
-            rescan()
-            self.open_mic()
-            threading.Thread(target=self._read_ws, daemon=True).start()
-            self._set("running", "translating")
+            if cancelled.is_set():
+                return
+            ws = connect(f"ws://127.0.0.1:{S2S_PORT}/v1/realtime", max_size=None)
+            with self.lock:
+                if not cancelled.is_set():
+                    self.ws = ws
+                    self.capture_frames = 0
+                    self.capture_times.clear()
+                    self.apply_instructions()
+                    rescan(self)
+                    self.open_mic()
+                    threading.Thread(target=self._read_ws, args=(ws,), daemon=True).start()
+                    self._set("running", "translating")
+                    self._startup = None
+                    return
+            # Stop cannot close a socket it has never owned. Do not hold up its replacement.
+            with contextlib.suppress(Exception):
+                ws.close()
         except Exception as exc:
-            # Stopped first, then the error: stop() ends in "stopped", and what the operator
-            # needs on screen is why the start failed, not that it is no longer starting.
-            self.stop()
-            self._set("error", str(exc))
+            with self.lock:
+                if not cancelled.is_set():
+                    self.stop()
+                    self._set("error", str(exc))
+
+    def _wait_for_server(self, cancelled, slot, port, service, launch, loading):
+        ready = port_open(port)
+        with self.lock:
+            if cancelled.is_set():
+                return False
+            if ready:
+                self._set("starting", f"attaching to {service} already on :{port}")
+                return True
+            child = launch()
+            setattr(self, slot, child)
+            self._set("starting", loading())
+        deadline = time.monotonic() + LOAD_TIMEOUT_S
+        while not cancelled.is_set() and not port_open(port):
+            if child.poll() is not None:
+                raise RuntimeError(f"{service} exited with code {child.returncode}")
+            if time.monotonic() > deadline:
+                raise RuntimeError(f"{service} did not answer on :{port} in time")
+            cancelled.wait(1)
+        return not cancelled.is_set()
 
     def _loading_message(self):
         """What the console says while the pipeline's models load."""
@@ -737,28 +766,16 @@ class Pipeline:
         size = "37.7 GB" if "35B" in self.cfg["model"] else "4 GB"
         return f"loading models (first run downloads ~{size})"
 
-    def _start_omni(self):
+    def _launch_omni(self):
         """The audio-in model runs in its own venv: mlx-vlm pulls a newer mlx than the
         pipeline is pinned to, and that pin is deliberate (utils/mlx_lock.py)."""
-        if port_open(OMNI_PORT):
-            self._set("starting", "attaching to an audio model already on :%d" % OMNI_PORT)
-            return
         if not OMNI_PYTHON.exists():
             raise RuntimeError(f"{OMNI_PYTHON} is missing -- see the README for the one-time "
                                f"setup of the audio model's venv")
-        self._set("starting", "loading the audio model (38.8 GB)")
-        self.omni = subprocess.Popen([str(OMNI_PYTHON), "-m", "mlx_vlm.server",
-                                      "--model", OMNI_MODEL, "--host", "127.0.0.1",
-                                      "--port", str(OMNI_PORT)],
-                                     cwd=HERE, stdout=subprocess.DEVNULL,
-                                     stderr=subprocess.DEVNULL)
-        deadline = time.monotonic() + LOAD_TIMEOUT_S
-        while not port_open(OMNI_PORT):
-            if self.omni.poll() is not None:
-                raise RuntimeError(f"the audio model exited with code {self.omni.returncode}")
-            if time.monotonic() > deadline:
-                raise RuntimeError("the audio model did not answer on :%d in time" % OMNI_PORT)
-            time.sleep(1)
+        return subprocess.Popen([str(OMNI_PYTHON), "-m", "mlx_vlm.server",
+                                 "--model", OMNI_MODEL, "--host", "127.0.0.1",
+                                 "--port", str(OMNI_PORT)],
+                                cwd=HERE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def _launch_pipeline(self):
         cfg = self.cfg.copy()
@@ -827,49 +844,51 @@ class Pipeline:
                 "--speculative_reopen_ms", "0", "--unanswered_reopen_ms", "0"]
 
     def stop(self):
-        # Both of these under the lock, and the socket dropped inside it: terminating the
-        # pipeline below can take 15 s, and for all of that the state is still "running".
-        # check_mic() would see a missing mic and helpfully open a new one, leaving a live
-        # stream feeding a closed socket after the pipeline is gone.
-        with self.mic_lock:
+        with self.lock:
+            if self._startup is not None:
+                self._startup.set()
+                self._startup = None
             if self.mic:
                 with contextlib.suppress(Exception):
                     self.mic.close()
                 self.mic = None
             self.level = 0.0
-            # Forgotten before it is closed, so _read_ws sees a stop, not a pipeline that died.
+            # Detach before closing so the reader doesn't report intentional shutdown as a loss.
             ws, self.ws = self.ws, None
             if ws:
                 with contextlib.suppress(Exception):
                     ws.close()
-        for name in ("proc", "omni"):          # the pipeline, then the audio model behind it
-            child = getattr(self, name)
-            if child:
-                child.terminate()
-                with contextlib.suppress(subprocess.TimeoutExpired):
-                    child.wait(15)
-                if child.poll() is None:
-                    child.kill()
-                setattr(self, name, None)
-        flush_booked()              # ... and a pipeline that stops owes its last words
-        self._set("stopped", "")
+            for name in ("proc", "omni"):
+                child = getattr(self, name)
+                if child:
+                    child.terminate()
+                    try:
+                        child.wait(15)
+                    except subprocess.TimeoutExpired:
+                        child.kill()
+                        child.wait()
+                    setattr(self, name, None)
+            flush_booked()          # ... and a pipeline that stops owes its last words
+            self._set("stopped", "")
 
     def restart(self):
-        self.extra_lead = 0         # a new pipeline is a new translator; let it prove itself
-        self.stop()
-        encoder.ensure()
-        self.start()
+        with self.lock:
+            self.stop()
+            self.extra_lead = 0     # a new pipeline is a new translator; let it prove itself
+            encoder.ensure()
+            self._begin_start()
 
     # -------------------------------------------------------------- session
     def apply_instructions(self):
-        self.ws.send(json.dumps({"type": "session.update", "event_id": "sermon-captions-v1", "session": {
-            "type": "realtime", "instructions": instructions(self.cfg),
-            "audio": {"input": {"turn_detection": {"type": "server_vad",
-                                                   "interrupt_response": False}}}}}))
+        with self.lock:
+            if self.ws is not None:
+                self.ws.send(json.dumps({"type": "session.update", "event_id": "sermon-captions-v1", "session": {
+                    "type": "realtime", "instructions": instructions(self.cfg),
+                    "audio": {"input": {"turn_detection": {"type": "server_vad",
+                                                           "interrupt_response": False}}}}}))
 
     def open_mic(self):
-        import sounddevice as sd
-        with self.mic_lock:
+        with self.lock:
             self._open_mic()
 
     def _open_mic(self):
@@ -909,9 +928,7 @@ class Pipeline:
         clue is a level meter that never moves. A failed rescan lands here too, having left
         self.mic as None. Silence in the room still produces callbacks, so this only fires
         when the device itself is gone."""
-        with self.mic_lock:
-            # ws is None for the whole of stop(), which is how this tells a device that died
-            # from a pipeline that is being shut down on purpose.
+        with self.lock:
             if self.state != "running" or self.ws is None:
                 return
             try:
@@ -929,7 +946,7 @@ class Pipeline:
                 # state becomes "error", so this cannot loop: the next tick returns above.
                 self._set("error", f"the microphone stopped: {exc}")
 
-    def _read_ws(self):
+    def _read_ws(self, ws=None):
         # An MLX voice and the translator share one GPU lock -- Apple Silicon has one GPU and
         # mlx serialises it -- so a turn's audio arrives in gusts: the TTS stalls every time
         # the language model takes the lock to write the next sentence. Played as it lands,
@@ -958,7 +975,8 @@ class Pipeline:
         sources, responses, by_wire_id = {}, {}, {}
         active_wire_id = None
         speech_offset = None
-        ws = self.ws                 # stop() clears self.ws first: a socket we were told to drop
+        if ws is None:
+            ws = self.ws
         try:
             for msg in ws:
                 ev = json.loads(msg)
@@ -1085,15 +1103,14 @@ class Pipeline:
                                text, spoken_len / (RATE * 2), reply_to)
                     spoken_at, spoken_len, spoken_heard = None, 0, None
         except Exception as exc:
-            if self.state == "running" and self.ws is ws:
-                self._set("error", f"lost the pipeline: {exc}")
+            with self.lock:
+                if self.state == "running" and self.ws is ws:
+                    self._set("error", f"lost the pipeline: {exc}")
         else:
-            # The loop ending without raising means the far end hung up: the pipeline exited,
-            # or it was another copy on :8765 that this bridge had attached to. Nothing else
-            # notices. Left alone the console says "translating" over a dead socket, with a
-            # level meter still moving and not one word ever reaching a phone.
-            if self.state == "running" and self.ws is ws:
-                self._set("error", "the pipeline closed the connection; restart to reconnect")
+            # A clean remote close is also a lost connection unless Stop detached it.
+            with self.lock:
+                if self.state == "running" and self.ws is ws:
+                    self._set("error", "the pipeline closed the connection; restart to reconnect")
         finally:
             for response in responses.values():
                 if not response.cancelled:
@@ -1119,6 +1136,10 @@ class Pipeline:
     # ---------------------------------------------------------------- config
     def update(self, patch):
         """Returns True when the change needs a pipeline restart to take effect."""
+        with self.lock:
+            return self._update(patch)
+
+    def _update(self, patch):
         with self.config_lock:
             changed = {k: v for k, v in patch.items()
                        if k in DEFAULTS and valid(k, v) and v != self.cfg[k]}
@@ -1150,32 +1171,31 @@ class Pipeline:
         # the operator to notice and press Restart separately.
         voice_restart = self.state == "running" and bool({"target", "voice", "tts"} & set(changed))
         if voice_restart:
-            threading.Thread(target=self.restart, daemon=True).start()
+            self.restart()
         return restart_required and not voice_restart
 
 
 pipeline = Pipeline()
 
 
-def rescan():
+def rescan(owner=None):
     """PortAudio snapshots the audio devices when it starts and never looks again, so a
     headset paired after that is invisible -- and `device: null` keeps resolving to whatever
     was the system default back then. Restarting it is the only rescan PortAudio offers.
     It closes every open stream, hence reopening the mic."""
     import sounddevice as sd
-    # Under the lock: for the moment PortAudio is torn down there is no mic, and the
-    # heartbeat's check_mic() would otherwise try to open one against a dead PortAudio and
-    # put the whole pipeline into an error state over a routine device rescan.
-    with pipeline.mic_lock:
-        live = pipeline.mic is not None
+    # The watchdog must not reopen a stream while PortAudio is torn down.
+    owner = owner if owner is not None else pipeline
+    with owner.lock:
+        live = owner.mic is not None
         if live:
             with contextlib.suppress(Exception):
-                pipeline.mic.close()
-            pipeline.mic = None
+                owner.mic.close()
+            owner.mic = None
         sd._terminate()
         sd._initialize()
         if live:
-            pipeline.open_mic()
+            owner.open_mic()
 
 
 def devices():
@@ -1834,7 +1854,7 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/stop":
             pipeline.stop()
         elif path == "/api/restart":
-            threading.Thread(target=pipeline.restart, daemon=True).start()
+            pipeline.restart()
         elif path == "/api/config":
             try:
                 restart_required = pipeline.update(data)
