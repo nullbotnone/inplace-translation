@@ -57,8 +57,10 @@ const ids = Object.fromEntries(["a", "b", "log", "buttonText", "playHint", "conn
   "connectionText"].map((id) => [id, el(id === "a" ? "audio" : "div")]));
 const empty = el("li"); empty.className = "empty"; ids.log.append(empty);
 let eventSource;
+let now = Date.parse("2026-03-01T16:30:00Z");
 const ticks = [];
 const sandbox = {
+  Date: { now: () => now },
   document: { getElementById: (id) => ids[id], createElement: (tag) => el(tag) },
   EventSource: class {
     constructor(url) { this.url = url; this.listeners = {}; eventSource = this; }
@@ -316,7 +318,7 @@ tick();
 if (ids.a.playbackRate !== 1)
   throw new Error(`chased ${ids.a.playbackRate}x across an unbuffered gap`);
 
-// INT-3: one transcript line per response across muted text, listening, pause, and reconnect.
+// One response keeps one transcript line across muted text, listening, pause, and reconnect.
 ids.b.onclick();
 const liveLine = (line) => eventSource.onmessage({data: JSON.stringify(line)});
 const responseLines = (lineId) => lines().filter((line) => line.lineId === lineId);
@@ -325,12 +327,18 @@ liveLine({kind: "src", id: 31, text: "光照在黑暗裏。"});
 eventSource.emit("caption-text", light);
 if (responseLines(light.id).length !== 1 || responseLines(light.id)[0].children[1].textContent !== light.text)
   throw new Error("muted text waited for the voice");
+const lightExpanded = {...light, text: `${light.text} The darkness has not overcome it.`};
+ids.log.scrollTop = 0;
+eventSource.emit("caption-text", lightExpanded);
+if (responseLines(light.id).length !== 1 || responseLines(light.id)[0].children[1].textContent !== lightExpanded.text
+    || ids.log.scrollTop !== ids.log.scrollHeight)
+  throw new Error("the updated early caption did not return to the live edge");
 ids.b.onclick();
 const currentAudio = Object.fromEntries(ids.a.src.split("?")[1].split("&").map((part) => part.split("=")));
 eventSource.emit("audio-sync", {...currentAudio, origin: 700});
 ids.a.currentTime = 5;
 ids.a.buffered = buffered(0, 12);
-liveLine({...light, voice_at: 705});
+liveLine({...lightExpanded, voice_at: 705});
 tick();
 const witness = {kind: "out", id: "translation:witness", reply_to: 32, text: "He came as a witness.", secs: 3};
 liveLine({kind: "src", id: 32, text: "這人來，為要作見證。"});
@@ -368,6 +376,19 @@ ids.a.paused = true;
 ids.a.emit("pause");
 if (ids.b.dataset.mode !== "idle" || responseLines(abides.id)[0]?.children[1].textContent !== abides.text)
   throw new Error("an external pause stranded an audio-timed caption");
+
+ids.b.onclick();
+ids.a.emit("playing");
+const stalledAudio = Object.fromEntries(ids.a.src.split("?")[1].split("&").map((part) => part.split("=")));
+eventSource.emit("audio-sync", {...stalledAudio, origin: 800});
+ids.a.currentTime = 2;
+const love = {kind: "out", id: "translation:love", text: "God is love.", secs: 1.4, voice_at: 805};
+liveLine(love);
+now += 14_900; tick();
+if (responseLines(love.id).length) throw new Error("text fallback cut short the audio wait");
+now += 200; tick();
+if (responseLines(love.id)[0]?.children[1].textContent !== love.text)
+  throw new Error("a stalled audio clock hid the caption past its fallback deadline");
 
 eventSource.onerror();
 if (ids.connection.dataset.state !== "offline") throw new Error("disconnect was not surfaced");

@@ -1440,8 +1440,8 @@ class Handler(BaseHTTPRequestHandler):
         with contextlib.ExitStack() as stack:
             with subtitle_lock:
                 q = stack.enter_context(subs.subscribe())
-                # Replay neither old projector pieces nor expired audio positions. Subscribe
-                # under the same lock as the snapshot so updates cannot fall between them.
+                # The projector joins live; phones get recent lines with their original audio
+                # positions. Take the snapshot under the subscription lock to avoid a gap.
                 backlog = [] if live else [
                     subtitle_frame({**line, "secs": 0, "history": True})
                     for line in recent

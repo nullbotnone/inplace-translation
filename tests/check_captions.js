@@ -72,7 +72,7 @@ aged.caption('For God so loved the world.');
 aged.advance(4500); aged.caption('He gave his only Son.');
 aged.advance(500);
 assert.equal(aged.ids.out.textContent, 'He gave his only Son.', 'a caption already visible for five seconds must give way');
-// INT-3: a cancelled response must leave neither a visible piece nor a waiting one.
+// A cancelled response must leave neither a visible piece nor a waiting one.
 const cancelled = projector();
 cancelled.caption('The light shines in the darkness.', 'translation:light');
 cancelled.advance(100);

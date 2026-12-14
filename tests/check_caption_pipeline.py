@@ -1,4 +1,4 @@
-"""INT-3: committed text may leave ahead of TTS, but not ahead of response/cancel barriers."""
+"""Committed text can bypass TTS but not response ordering or cancellation barriers."""
 from pathlib import Path
 from queue import Queue
 from types import SimpleNamespace

@@ -401,8 +401,9 @@ All of this lives in the console; the notes below are why each one is there.
   A heard line also grows. Whisper does not transcribe a turn once: it transcribes what it
   has so far, then the whole thing again as the preacher keeps going, correcting earlier
   words on the way. Each pass arrives as a finished transcription of its own, so a single
-  sentence would fill the transcript four times over. Passes that are recognisably the same
-  turn carry one id, and the screen revises the line it is already showing.
+  sentence would fill the transcript four times over. For Chinese-to-English cascade
+  captions, each input item keeps its own heard-line ID so its translation cannot attach to
+  a different turn. Other flows reuse the ID for recognisable revisions of the same turn.
 
   Between the two, three dots pulse under the heard line: its translation is waiting for the
   voice to reach it, which on a phone with a full buffer is a few seconds of a screen that

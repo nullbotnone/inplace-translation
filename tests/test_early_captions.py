@@ -1,4 +1,4 @@
-"""INT-3: projector and muted text precede TTS without mispairing or duplicating lines."""
+"""Projector and muted text precede TTS without mispairing or duplicating lines."""
 import base64
 import json
 from pathlib import Path

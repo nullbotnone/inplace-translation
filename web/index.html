@@ -289,7 +289,10 @@
     const showing = onScreen.get(id);
     if (showing) {
       if (!early) showing.parentNode.earlyCaption = false;
-      if (showing.textContent !== text) showing.textContent = text;
+      if (showing.textContent !== text) {
+        showing.textContent = text;
+        log.scrollTop = log.scrollHeight;
+      }
       return;
     }
     log.querySelector(".empty")?.remove();
@@ -366,15 +369,17 @@
     waiting.push({ at, line, since: now });
   };
   const releaseSpoken = () => {
-    anchorWaiting();
-    // In order, always: the positions only ever grow, so the queue stays the order spoken.
-    // The deadline is for a phone that stopped playing without saying so -- a line that
-    // waits longer than any buffer could explain is better late than never.
-    while (waiting.length && (waiting[0].at !== null && audio.currentTime >= waiting[0].at
-                              || (audio.paused && !wantsAudio)
-                              || (!String(waiting[0].line.id).startsWith("translation:")
-                                  && Date.now() - waiting[0].since > MAX_HOLD_S * 1000)))
-      { const held = waiting.shift(); addLine(held.line, held.at); }
+    const now = Date.now();
+    anchorWaiting(now);
+    // A stalled playhead must not hide the transcript indefinitely. Show the whole line
+    // at the deadline rather than handing it to a word reveal that still waits for audio.
+    while (waiting.length) {
+      const held = waiting[0];
+      const reached = held.at !== null && audio.currentTime >= held.at;
+      if (!reached && !(audio.paused && !wantsAudio) && now - held.since <= MAX_HOLD_S * 1000) break;
+      waiting.shift();
+      addLine(held.line, reached ? held.at : null);
+    }
   };
   setInterval(releaseSpoken, RELEASE_STEP_MS);
   const es = new EventSource(`/subs?client=${pageClient}`);
