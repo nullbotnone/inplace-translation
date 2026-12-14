@@ -217,13 +217,7 @@ for _ in range(20):
 bridge.speaking.clear()
 assert p_lead.extra_lead == bridge.LEAD_MAX_MS, f"grew to {p_lead.extra_lead}"
 
-# a subtitle waits for the voice, so a voice that will never arrive must not take the words
-# with it: a dead encoder, or a pipeline being stopped, publishes what was still booked
-bridge.recent.clear()
-bridge.say_at(bridge.queued_bytes + 10 ** 9, "out", "无人听见的话")
-bridge.broadcast_died("the audio encoder went away: test")
-assert [l["text"] for l in bridge.recent] == ["无人听见的话"], \
-    f"a dead encoder swallowed the translation: {bridge.recent}"
+# Stopping the pipeline must publish lines already booked against audio that won't arrive.
 bridge.recent.clear()
 bridge.say_at(bridge.queued_bytes + 10 ** 9, "out", "最后一句")
 bridge.Pipeline().stop()
@@ -763,19 +757,16 @@ assert len(beats) >= 2, f"the heartbeat died on the first exception: {len(beats)
 p3.state, p3.ws, p3.mic = "stopped", None, None
 del sys.modules["sounddevice"]
 
-# a dying encoder has to surface: both encoder threads are daemons nobody watches
-p2 = bridge.Pipeline()
-saved, bridge.pipeline = bridge.pipeline, p2
-p2.state = "running"
-class Dead:
-    def write(self, b): raise BrokenPipeError("ffmpeg is gone")
-    def flush(self): pass
-stop = threading.Event()
-th = threading.Thread(target=bridge.pacer, args=(Dead(), stop), daemon=True)
-th.start(); th.join(2)
+# The writer hands a broken FFmpeg pipe back to the encoder owner for recovery.
+import os
+read_end, write_end = os.pipe()
+os.close(read_end)
+with os.fdopen(write_end, "wb", buffering=0) as broken_pipe:
+    failures = []
+    th = threading.Thread(target=lambda: failures.append(bridge.pacer(broken_pipe)), daemon=True)
+    th.start(); th.join(2)
 assert not th.is_alive(), "pacer should return when the encoder dies"
-assert p2.state == "error" and "encoder" in p2.detail, f"death not surfaced: {p2.state}"
-bridge.pipeline = saved
+assert len(failures) == 1 and failures[0].startswith("the audio encoder went away:"), failures
 
 # the console must not be reachable from the church wifi
 class Stub(bridge.Handler):
@@ -790,7 +781,7 @@ assert blocked.local_only() is False and blocked.err == 403, "console exposed to
 # A termination signal must run the cleanup, not kill the interpreter where it stands.
 # launchd sends TERM and closing the Terminal window sends HUP; without a handler for
 # both, ffmpeg and the pipeline are orphaned.
-import os, subprocess, sys
+import subprocess
 # The child writes config.json in its own directory. Hold whatever the operator had saved
 # there and put it back afterwards, so running the self-check never costs them their setup.
 saved_config = (ROOT / "config.json").read_bytes() if (ROOT / "config.json").exists() else None

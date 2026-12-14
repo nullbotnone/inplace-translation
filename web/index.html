@@ -366,6 +366,10 @@
     }
   };
   const showWithVoice = (line) => {
+    if (line.text_only) {
+      while (waiting.length) addLine(waiting.shift().line);
+      return addLine(line);
+    }
     const edge = bufferedEdge();
     if (line.kind !== "out" || (audio.paused && !wantsAudio) || (line.history && !Number.isFinite(line.voice_at)))
       return addLine(line);               // nobody is listening; nothing to wait for

@@ -184,6 +184,11 @@ sessions:
   restart, because the prompt is rebuilt per session update.
 - **Live transcript** — what was heard and what was said, as it happens.
 
+If FFmpeg exits, the console shows **Text only** while translation continues. Listeners can
+read captions without waiting for audio. Press **Restart** to retry FFmpeg and restart the
+translation pipeline. If audio is still unavailable, check `sermon.log` for the encoder error.
+Once audio is back, listeners who see **Try audio again** can use it without reloading the page.
+
 Open the operator console on the same Mac using the local HTTP address shown at startup.
 The bridge rejects operator requests from the LAN, and browser writes must come from the same
 local address and port as the console. The listener and projector pages still work over the LAN.

@@ -357,6 +357,14 @@ class Fanout:
         with self.lock:
             return len(self.qs)
 
+    def disconnect(self):
+        with self.lock:
+            for q in self.qs:
+                with q.mutex:
+                    q.queue.clear()
+                q.put(None)
+            self.qs.clear()
+
 
 out_q = queue.Queue()             # translated PCM, chunked
 # Where the voice has got to, counted in bytes of translated audio since the bridge started.
@@ -400,10 +408,11 @@ def queue_audio(chunk, *, audible_offset=None, line_id=None):
     global queued_bytes
     with audio_lock:
         at = queued_bytes
-        queued_bytes += len(chunk)
-        if audible_offset is not None:
-            audible_marks.append((at + audible_offset, line_id))
-        out_q.put(chunk)
+        if not encoder.issue:
+            queued_bytes += len(chunk)
+            if audible_offset is not None:
+                audible_marks.append((at + audible_offset, line_id))
+            out_q.put(chunk)
     return at
 
 
@@ -434,20 +443,18 @@ def say_at(position, kind, text, secs=0.0, reply_to=None, line_id=None):
     not held back at all -- the wait is only ever as long as the speech in front of it.
     """
     with audio_lock:
-        if position > played_bytes:
+        text_only = bool(encoder.issue)
+        if not text_only and position > played_bytes:
             booked.append((position, (kind, text, secs, reply_to, line_id)))
             return
-        # Usually the transcript is booked before its voice plays. If it arrives late, walk
-        # back over the translated PCM just played so its words still begin where the voice
-        # did instead of at the time the transcript happened to arrive. There is normally no
-        # silence in this few-millisecond interval; clamping keeps a stale position harmless.
-        voice_at = max(0, stream_pcm_bytes - max(0, played_bytes - position)) / (RATE * 2)
-    publish_booking((kind, text, secs, reply_to, line_id), voice_at)
+        # A late transcript can still name the start of the audio just sent to the encoder.
+        voice_at = None if text_only else max(0, stream_pcm_bytes - (played_bytes - position)) / (RATE * 2)
+    publish_booking((kind, text, secs, reply_to, line_id), voice_at, text_only=text_only)
 
 
-def publish_booking(line, voice_at=None):
+def publish_booking(line, voice_at=None, *, text_only=False):
     kind, text, secs, reply_to, line_id = line
-    subtitle(kind, text, secs, reply_to, voice_at, line_id=line_id)
+    subtitle(kind, text, secs, reply_to, voice_at, line_id=line_id, text_only=text_only)
 
 
 def flush_booked():
@@ -547,12 +554,13 @@ def revoke_caption(line_id):
         subs.publish(subtitle_frame({"id": line_id}, "caption-revoked"))
 
 
-def subtitle(kind, text, secs=0.0, reply_to=None, voice_at=None, *, line_id=None, exact_source=False):
+def subtitle(kind, text, secs=0.0, reply_to=None, voice_at=None, *, line_id=None,
+             exact_source=False, text_only=False):
     with subtitle_lock:
-        return _subtitle(kind, text, secs, reply_to, voice_at, line_id, exact_source)
+        return _subtitle(kind, text, secs, reply_to, voice_at, line_id, exact_source, text_only)
 
 
-def _subtitle(kind, text, secs, reply_to, voice_at, line_id, exact_source):
+def _subtitle(kind, text, secs, reply_to, voice_at, line_id, exact_source, text_only):
     """kind is "src" (what the preacher said) or "out" (the translation). Returns its id.
 
     secs is how long the voice takes to say this line. A whole sentence put on screen at the
@@ -586,6 +594,8 @@ def _subtitle(kind, text, secs, reply_to, voice_at, line_id, exact_source):
         # cannot jump early or late merely because SSE and MP3 packets took different paths.
         if voice_at is not None:
             line["voice_at"] = round(voice_at, 3)
+        if text_only:
+            line["text_only"] = True
         recent.append(line)
         del recent[:-8]
         heard_turn = line if kind == "src" else None   # its translation ends the turn
@@ -653,7 +663,10 @@ class Pipeline:
     def status(self):
         with self.config_lock:
             cfg, config_warning = self.cfg, self.config_warning
-        return {"state": self.state, "detail": self.detail, "config": cfg,
+        state, detail = self.state, self.detail
+        if state == "running" and (issue := encoder.issue):
+            state, detail = "degraded", issue
+        return {"state": state, "detail": detail, "config": cfg,
                 "config_warning": config_warning,
                 "listeners": audio.count(), "level": round(self.level, 3),
                 "stoppable": self.stoppable(),
@@ -844,6 +857,7 @@ class Pipeline:
     def restart(self):
         self.extra_lead = 0         # a new pipeline is a new translator; let it prove itself
         self.stop()
+        encoder.ensure()
         self.start()
 
     # -------------------------------------------------------------- session
@@ -1262,17 +1276,6 @@ def strip_role(line, role):
     return b"data: " + json.dumps(event).encode() if changed else line
 
 
-def broadcast_died(why):
-    """Both encoder threads are daemons: without this the stream just stops, forever,
-    with nothing on screen to say so."""
-    print(f"!! {why}", flush=True)
-    # Subtitles wait for the voice to reach them, and a dead encoder is a voice that never
-    # will. Losing the audio must not also lose the translation from the phones reading it.
-    flush_booked()
-    if pipeline.state == "running":
-        pipeline._set("error", why)
-
-
 def pacer(stdin, stop=None):
     """Feed ffmpeg at wall-clock rate: translated audio when we have it, silence otherwise."""
     global played_bytes, stream_pcm_bytes
@@ -1348,7 +1351,7 @@ def pacer(stdin, stop=None):
             stdin.write(chunk)
             stdin.flush()
         except OSError as exc:
-            return broadcast_died(f"the audio encoder went away: {exc}")
+            return f"the audio encoder went away: {exc}"
         n += 1
         # E. After a sleep or a long stall the schedule is far in the past; catching up would
         # dump a burst of audio at listeners. Start the clock again instead.
@@ -1359,22 +1362,119 @@ def pacer(stdin, stop=None):
             time.sleep(max(0, -behind))
 
 
-def fanout(stdout):
-    global encoded_bytes
-    while chunk := stdout.read(MP3_CHUNK):
+class AudioEncoder:
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.proc = None
+        self.workers = ()
+        self.stop = threading.Event()
+        self.ready = threading.Event()
+        self.issue = None
+        self.closed = False
+
+    def ensure(self):
+        global played_bytes, stream_pcm_bytes
+        with self.lock:
+            if self.closed:
+                return
+            if self.proc is not None and not self.stop.is_set():
+                if self.proc.poll() is None:
+                    return
+                self._fail("the audio encoder exited")
+            self._close()
+            self.stop, self.ready = threading.Event(), threading.Event()
+            # Nothing from the failed encoder can be replayed. Start the new PCM clock at
+            # the byte position that the next MP3 connection will use as its origin.
+            with audio_lock:
+                while not out_q.empty():
+                    out_q.get_nowait()
+                played_bytes = queued_bytes
+                stream_pcm_bytes = encoded_bytes * 8 * RATE * 2 // BITRATE
+                revoked_audio.clear()
+                audible_marks.clear()
+                encoder_marks.clear()
+                ran_dry.clear()
+            try:
+                self.proc = subprocess.Popen(
+                    ["ffmpeg", "-loglevel", "error", "-f", "s16le", "-ar", str(RATE), "-ac", "1",
+                     # The bit reservoir held back a third of a second of live speech.
+                     "-i", "pipe:0", "-c:a", "libmp3lame", "-b:a", f"{BITRATE // 1000}k",
+                     "-reservoir", "0", "-f", "mp3", "pipe:1"],
+                    stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+            except OSError as exc:
+                self._fail(f"cannot start the audio encoder: {exc}")
+                return
+            self.workers = tuple(threading.Thread(target=fn, daemon=True) for fn in (self._write, self._read))
+            for worker in self.workers:
+                worker.start()
+            if not self.ready.wait(3):
+                self._fail("the audio encoder did not start producing output")
+                self._close()
+
+    def _write(self):
+        if why := pacer(self.proc.stdin, self.stop):
+            self._fail(why)
+
+    def _read(self):
+        global encoded_bytes
+        try:
+            while chunk := self.proc.stdout.read(MP3_CHUNK):
+                with audio_lock:
+                    if self.stop.is_set():
+                        return
+                    at = encoded_bytes
+                    encoded_bytes += len(chunk)
+                    due = [mark for mark in encoder_marks if mark[0] < encoded_bytes]
+                    if due:
+                        encoder_marks[:] = [mark for mark in encoder_marks if mark[0] >= encoded_bytes]
+                    audio.publish((at, chunk))
+                    if not self.ready.is_set():
+                        self.issue = None
+                        self.ready.set()
+                for _, line_id in due:
+                    trace.mark("encoder_output", response=line_id)
+            self._fail("the audio encoder stopped producing output")
+        except OSError as exc:
+            self._fail(f"cannot read from the audio encoder: {exc}")
+        finally:
+            self.proc.wait()
+
+    def _fail(self, why):
         with audio_lock:
-            at = encoded_bytes
-            encoded_bytes += len(chunk)
-            due = [mark for mark in encoder_marks if mark[0] < encoded_bytes]
-            if due:
-                encoder_marks[:] = [mark for mark in encoder_marks if mark[0] >= encoded_bytes]
-        for _, line_id in due:
-            trace.mark("encoder_output", response=line_id)
-        # The byte position gives each new listener an exact origin in this continuous CBR
-        # stream. Without it the phone can only guess from which packets happened to arrive
-        # beside a subtitle packet, and that guess is precisely what made text run early.
-        audio.publish((at, chunk))
-    broadcast_died("the audio encoder stopped producing output")
+            if self.stop.is_set():
+                return
+            self.stop.set()
+            self.issue = why
+            stranded, booked[:] = list(booked), []
+            audio.disconnect()
+        if self.proc is not None:
+            self.proc.kill()
+        for _, line in stranded:
+            publish_booking(line, text_only=True)
+        print(f"!! {why}", flush=True)
+        events.publish(("status", pipeline.status()))
+        self.ready.set()
+
+    def _close(self):
+        if self.proc is not None:
+            self.stop.set()
+            self.proc.kill()
+            for worker in self.workers:
+                if worker.ident is not None:
+                    worker.join()
+            self.proc.wait()
+            with contextlib.suppress(OSError):
+                self.proc.stdin.close()
+            self.proc.stdout.close()
+            self.proc, self.workers = None, ()
+
+    def close(self):
+        with self.lock:
+            self.closed = True
+            self._close()
+
+
+encoder = AudioEncoder()
 
 
 def heartbeat():
@@ -1487,16 +1587,20 @@ class Handler(BaseHTTPRequestHandler):
 
     def stream_audio(self, client, session):
         """Stream MP3 and tell this page the global position of its first byte."""
-        self.send_response(200)
-        for k, v in [("Content-Type", "audio/mpeg"), ("Cache-Control", "no-cache"),
-                     ("Connection", "close")]:
-            self.send_header(k, v)
-        self.end_headers()
-        first = True
-        with audio.subscribe() as q:
+        with contextlib.ExitStack() as stack:
+            with audio_lock:
+                q = None if encoder.issue else stack.enter_context(audio.subscribe())
+            if q is None:
+                return self.send_error(503, "Audio unavailable; captions are still available")
+            self.send_response(200)
+            for k, v in [("Content-Type", "audio/mpeg"), ("Cache-Control", "no-cache"),
+                         ("Connection", "close")]:
+                self.send_header(k, v)
+            self.end_headers()
+            first = True
             try:
-                while True:
-                    at, chunk = q.get(timeout=15)
+                while (item := q.get(timeout=15)) is not None:
+                    at, chunk = item
                     if first:
                         first = False
                         if client and session:
@@ -1795,17 +1899,6 @@ def main():
     args = ap.parse_args()
     HTTP_PORT = args.port
 
-    ff = subprocess.Popen(
-        ["ffmpeg", "-loglevel", "error", "-f", "s16le", "-ar", str(RATE), "-ac", "1",
-         # The bit reservoir lets a frame borrow space from later ones, so the encoder sits
-         # on finished audio waiting to see what comes next. Worth it for music, not for a
-         # live voice: it held back a third of a second of speech, permanently.
-         "-i", "pipe:0", "-c:a", "libmp3lame", "-b:a", f"{BITRATE // 1000}k", "-reservoir", "0",
-         "-f", "mp3", "pipe:1"],
-        stdin=subprocess.PIPE, stdout=subprocess.PIPE)
-    for fn, a in ((pacer, (ff.stdin,)), (fanout, (ff.stdout,)), (heartbeat, ())):
-        threading.Thread(target=fn, args=a, daemon=True).start()
-
     # The default action for both of these kills the interpreter outright, skipping the
     # cleanup below and orphaning ffmpeg and the pipeline. launchd sends TERM; closing the
     # Terminal window the launcher opened sends HUP.
@@ -1823,15 +1916,19 @@ def main():
     with contextlib.suppress(ImportError):
         import segno
         segno.make(url).terminal(compact=True)
-    if not args.no_start:
-        pipeline.start()
     try:
+        encoder.ensure()
+        threading.Thread(target=heartbeat, daemon=True).start()
+        if not args.no_start:
+            pipeline.start()
         server.serve_forever()
     except (KeyboardInterrupt, SystemExit):
         pass
     finally:
-        pipeline.stop()
-        ff.terminate()
+        try:
+            pipeline.stop()
+        finally:
+            encoder.close()
 
 
 if __name__ == "__main__":
