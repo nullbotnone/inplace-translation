@@ -104,6 +104,11 @@
   const CHASE_MARGIN_S = .75, HARD_CHASE_MARGIN_S = 2, CRITICAL_BUFFER_S = .5;
   let reserveS = BASE_RESERVE_S, playbackStarted = false, lastBufferTrouble = -Infinity;
   const seenLines = new Set(), seenOrder = [];
+  const traceCaptions = typeof location !== "undefined" && /[?&]timings=1(?:&|$)/.test(location.search);
+  const markCaption = (stage, id) => {
+    if (traceCaptions && id !== undefined)
+      requestAnimationFrame(() => console.info("latency " + JSON.stringify({stage, id, ms: performance.now()})));
+  };
   const playback = (mode, label, hint) => {
     button.dataset.mode = mode; button.setAttribute("aria-pressed", String(mode === "playing"));
     $("buttonText").textContent = label; $("playHint").textContent = hint;
@@ -117,15 +122,25 @@
     wantsAudio = true; playback("loading", "Joining live audio · 正在连接", "Connecting to the live stream · 正在连接直播");
     audio.src = `/stream.mp3?client=${pageClient}&session=${audioSession}`; return audio.play();
   };
-  button.onclick = () => {
-    if (wantsAudio && !audio.paused) {
-      wantsAudio = false; clearTimeout(retry); retry = null; audio.pause();
-      audio.playbackRate = 1;
-      playback("idle", "Resume live · 继续收听", "Audio paused · 音频已暂停"); return;
-    }
-    listen().catch(() => { wantsAudio = false;
+  const pauseListening = () => {
+    wantsAudio = false; clearTimeout(retry); retry = null; audio.pause();
+    audio.playbackRate = 1;
+    releaseSpoken();
+    showEarlyText();
+    playback("idle", "Resume live · 继续收听", "Audio paused · 音频已暂停");
+  };
+  const startListening = () => {
+    listen().catch(() => { wantsAudio = false; showEarlyText();
       playback("error", "Try audio again · 重试音频", "Audio could not start · 音频无法播放"); });
   };
+  button.onclick = () => {
+    if (wantsAudio && !audio.paused) pauseListening();
+    else startListening();
+  };
+  audio.addEventListener("play", () => {
+    // Resume live instead of playing audio buffered before the external pause.
+    if (!wantsAudio && !audio.paused) startListening();
+  });
   const protectBuffer = () => {
     if (!wantsAudio) return;
     audio.playbackRate = 1;                 // never keep draining the reserve during trouble
@@ -141,6 +156,11 @@
     playbackStarted = true;
     playback("playing", "Pause audio · 暂停语音", "Playing live audio · 正在播放直播语音");
   });
+  audio.addEventListener("pause", () => {
+    // A media-key or browser pause can stop the playhead without using our button.
+    // Ignore pauses from replacing the source, and let end/error use the retry path.
+    if (wantsAudio && playbackStarted && audio.paused && !audio.ended && !audio.error) pauseListening();
+  });
   audio.addEventListener("waiting", () => { if (wantsAudio) {
     protectBuffer();
     playback("loading", "Buffering · 正在缓冲", "Rebuilding a safe audio buffer · 正在补充语音缓冲");
@@ -150,7 +170,7 @@
     if (!wantsAudio || retry) return;
     protectBuffer();
     playback("loading", "Reconnecting · 正在重连", "The audio stream was interrupted · 语音连接已中断");
-    retry = setTimeout(() => { retry = null; listen().catch(() => { wantsAudio = false;
+    retry = setTimeout(() => { retry = null; listen().catch(() => { wantsAudio = false; showEarlyText();
       playback("error", "Try audio again · 重试音频", "Audio is unavailable · 暂时无法播放语音"); }); }, 1000);
   }));
   // The stream never stops -- silence goes out between sentences -- so whatever a phone
@@ -272,13 +292,20 @@
     else waitingLine.remove();
     log.scrollTop = log.scrollHeight;
   };
-  const addLine = ({ kind, text, at, secs, id, reply_to }, voiceAt = null) => {
+  const addLine = ({ kind, text, at, secs, id, reply_to }, voiceAt = null, early = false) => {
     const showing = onScreen.get(id);
-    if (showing) { showing.textContent = text; log.scrollTop = log.scrollHeight; return; }
+    if (showing) {
+      if (!early) showing.parentNode.earlyCaption = false;
+      if (showing.textContent !== text) {
+        showing.textContent = text;
+        log.scrollTop = log.scrollHeight;
+      }
+      return;
+    }
     log.querySelector(".empty")?.remove();
     const safeKind = kind === "src" ? "src" : "out";
     const item = document.createElement("li"), meta = document.createElement("div"), body = document.createElement("p");
-    item.dataset.kind = safeKind; item.lineId = id;
+    item.dataset.kind = safeKind; item.lineId = id; item.earlyCaption = early;
     meta.className = "line-meta"; meta.textContent = `${at || "Live"} · ${safeKind === "src" ? "Heard / 原文" : "Translation / 翻译"}`;
     body.className = safeKind;
     const spoken = !audio.paused && Number.isFinite(voiceAt) && secs > 0 && secs < MAX_REVEAL_S;
@@ -303,6 +330,12 @@
     awaiting = !!newest && newest.dataset.kind === "src";
     showWaiting();                    // ... which go back under the newest line
     log.scrollTop = log.scrollHeight; // every new line returns listeners to the live edge
+    if (kind === "out") markCaption(early ? "browser_text" : spoken ? "browser_audio_text" : "browser_final_text", id);
+  };
+  const earlyText = new Map();
+  const showEarlyText = () => {
+    if (!wantsAudio && audio.paused)
+      for (const line of earlyText.values()) addLine(line, null, true);
   };
   // The bridge publishes a line as its own audio starts down the wire, but this phone plays
   // that audio later -- after whatever it buffered on the way in, and after whatever is
@@ -334,7 +367,7 @@
   };
   const showWithVoice = (line) => {
     const edge = bufferedEdge();
-    if (line.kind !== "out" || (audio.paused && !wantsAudio))
+    if (line.kind !== "out" || (audio.paused && !wantsAudio) || (line.history && !Number.isFinite(line.voice_at)))
       return addLine(line);               // nobody is listening; nothing to wait for
     const now = Date.now();
     anchorWaiting(now);
@@ -343,14 +376,17 @@
     waiting.push({ at, line, since: now });
   };
   const releaseSpoken = () => {
-    anchorWaiting();
-    // In order, always: the positions only ever grow, so the queue stays the order spoken.
-    // The deadline is for a phone that stopped playing without saying so -- a line that
-    // waits longer than any buffer could explain is better late than never.
-    while (waiting.length && (waiting[0].at !== null && audio.currentTime >= waiting[0].at
-                              || (audio.paused && !wantsAudio)
-                              || Date.now() - waiting[0].since > MAX_HOLD_S * 1000))
-      { const held = waiting.shift(); addLine(held.line, held.at); }
+    const now = Date.now();
+    anchorWaiting(now);
+    // A stalled playhead must not hide the transcript indefinitely. Show the whole line
+    // at the deadline rather than handing it to a word reveal that still waits for audio.
+    while (waiting.length) {
+      const held = waiting[0];
+      const reached = held.at !== null && audio.currentTime >= held.at;
+      if (!reached && !(audio.paused && !wantsAudio) && now - held.since <= MAX_HOLD_S * 1000) break;
+      waiting.shift();
+      addLine(held.line, reached ? held.at : null);
+    }
   };
   setInterval(releaseSpoken, RELEASE_STEP_MS);
   const es = new EventSource(`/subs?client=${pageClient}`);
@@ -364,6 +400,24 @@
     voiceClockOffset = -sync.origin;
     anchorWaiting();
   } catch (error) { console.error("Bad audio sync event", error); } });
+  es.addEventListener("caption-text", (event) => { try {
+    const line = JSON.parse(event.data);
+    if (onScreen.has(line.id) && !onScreen.get(line.id).parentNode.earlyCaption) return;
+    earlyText.set(line.id, line);
+    if (earlyText.size > 32) earlyText.delete(earlyText.keys().next().value);
+    if (!wantsAudio && audio.paused) addLine(line, null, true);
+  } catch (error) { console.error("Bad early caption", error); } });
+  es.addEventListener("caption-revoked", (event) => { try {
+    const {id} = JSON.parse(event.data);
+    earlyText.delete(id);
+    const item = onScreen.get(id)?.parentNode;
+    if (item?.earlyCaption) {
+      item.remove(); onScreen.delete(id);
+      waitingLine.remove();
+      awaiting = log.children[log.children.length - 1]?.dataset.kind === "src";
+      showWaiting();
+    }
+  } catch (error) { console.error("Bad caption revocation", error); } });
   es.onopen = () => connection("live", "Live · 已连接");
   es.onerror = () => connection("offline", "Reconnecting · 重新连接中");
   es.onmessage = (event) => { try {
@@ -372,6 +426,7 @@
       if (seenLines.has(signature)) return; // reconnects replay the server's recent backlog
       seenLines.add(signature); seenOrder.push(signature);
       if (seenOrder.length > 80) seenLines.delete(seenOrder.shift());
+      earlyText.delete(line.id);
       showWithVoice(line);
     } catch (error) { console.error("Bad subtitle event", error); } };
 </script>

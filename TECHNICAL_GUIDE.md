@@ -61,7 +61,7 @@ cd ~                                    # not Documents, Desktop or Downloads ‚Ä
 git clone https://github.com/nullbotnone/inplace-translation
 cd inplace-translation
 python3.12 -m venv .venv && source .venv/bin/activate
-pip install speech-to-speech 'misaki[zh]' segno piper-tts   # misaki[zh] is Kokoro's
+pip install speech-to-speech==1.0.0 'misaki[zh]' segno piper-tts  # misaki[zh] is Kokoro's
                                                   # Chinese voices, piper-tts is the CPU
                                                   # voice engine; segno draws the QR code
 ```
@@ -85,7 +85,7 @@ hard-codes its own path:
 ```bash
 mv ~/Documents/inplace-translation ~/inplace-translation && cd ~/inplace-translation
 rm -rf .venv && python3.12 -m venv .venv && source .venv/bin/activate
-pip install speech-to-speech 'misaki[zh]' segno piper-tts   # quick: wheels are cached
+pip install speech-to-speech==1.0.0 'misaki[zh]' segno piper-tts  # quick: wheels are cached
 ```
 
 Approving the Terminal prompt works just as well; moving the folder simply means there is no
@@ -186,11 +186,47 @@ sessions:
 The console binds to localhost only, so nobody on the church wifi can stop your broadcast from
 their phone. Use the Mac itself.
 
+### Measuring caption latency
+
+Set `SERMON_LATENCY_TRACE=1` on launch to add `latency` JSON records to `sermon.log`. They contain
+monotonic nanoseconds, stage names, and opaque turn, source, and response IDs, not transcripts.
+This does not suppress existing transcript logging. Join steps by turn and revision through
+Whisper and Qwen, then by response key through synthesis, lead release and the encoder. The
+`translation:` prefix identifies that same response key in bridge and browser events. Add
+`?timings=1` to the listener or projector URL to see browser-local presentation times in its
+console. Browser milliseconds and the server's monotonic nanoseconds have different origins.
+
+In a warm offline loopback replay, the same 62 matched turns from the first 140 seconds of
+[Mandarin John 3](https://publicdomainaudiobibles.com/content/mp3/WCB/JHN03.htm) used 80 ms PCM
+packets with Whisper large-v3-turbo, Qwen3-4B and English Kokoro. Figures start from an acoustic-end
+estimate near the VAD boundary, not from manual phoneme alignment:
+
+| Endpoint | Before p50 / p95 | After p50 / p95 |
+| --- | ---: | ---: |
+| First English caption emitted by the bridge | 816 / 1,017 ms | 634 / 731 ms |
+| First audible PCM received by the bridge | 718 / 913 ms | 702 / 839 ms |
+
+Within the after replay, first English preceded its own serial transcript by 160 ms median
+(303 ms p95). A separate 21-turn comparison used Mandarin John 3 mixed with
+[recorded caf√© ambience](https://commons.wikimedia.org/wiki/File:Cafe_ambiance.ogg) and
+[ASCEND](https://huggingface.co/datasets/CAiRE/ASCEND) Mandarin and code-switched clips. In that
+smaller replay, caption p50 improved from 803 to 651 ms, but p95 rose from 1,474 to 1,768 ms.
+Every early caption still beat its own serial transcript by at least 67 ms in the after run.
+
+Across both replays, caption p50/p95 went from 814/1,267 ms to 639/791 ms. All 83 final English
+transcripts matched. No voice setting changed; PCM timing variation is not a measured playback
+improvement. These loopback replays do not establish church acoustics, Wi-Fi, long uninterrupted
+speech, or iPhone and Android playback.
+
 ### Captions over the slides
 
-`/captions` shows only the newest translation, in large white type on black, as soon as it
-arrives (the room hears the preacher live, so it does not wait for the translated voice). It
-clears after 20 seconds of silence. It starts empty, and stays empty after a reconnect, until
+`/captions` shows translations in large white type on black. The local cascade sends committed
+English before voice synthesis, including when an earlier translation is still in the voice queue.
+Sentences in the same translation wait their turn. A displayed piece stays until five seconds on
+screen or 2.5 seconds after a newer translation arrives, whichever comes first. A newer translation
+drops only waiting pieces of older translations. The phone transcript keeps every line; with audio
+on, new translations still follow the MP3 playhead.
+The projector clears after 20 seconds of silence. It starts empty, and stays empty after a reconnect, until
 the next sentence: earlier lines are never replayed onto the slides. Tick **Show original** to put the sentence it translates
 above it in smaller grey type; the browser remembers the choice. **Float captions** opens it in a Document
 Picture-in-Picture window, which stays above everything, a fullscreen PowerPoint slideshow
@@ -366,8 +402,9 @@ All of this lives in the console; the notes below are why each one is there.
   A heard line also grows. Whisper does not transcribe a turn once: it transcribes what it
   has so far, then the whole thing again as the preacher keeps going, correcting earlier
   words on the way. Each pass arrives as a finished transcription of its own, so a single
-  sentence would fill the transcript four times over. Passes that are recognisably the same
-  turn carry one id, and the screen revises the line it is already showing.
+  sentence would fill the transcript four times over. For Chinese-to-English cascade
+  captions, each input item keeps its own heard-line ID so its translation cannot attach to
+  a different turn. Other flows reuse the ID for recognisable revisions of the same turn.
 
   Between the two, three dots pulse under the heard line: its translation is waiting for the
   voice to reach it, which on a phone with a full buffer is a few seconds of a screen that

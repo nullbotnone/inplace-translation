@@ -28,7 +28,7 @@ git clone https://github.com/nullbotnone/inplace-translation
 cd inplace-translation
 python3.12 -m venv .venv
 source .venv/bin/activate
-pip install speech-to-speech 'misaki[zh]' segno piper-tts
+pip install speech-to-speech==1.0.0 'misaki[zh]' segno piper-tts
 ```
 
 The first start downloads roughly 4 GB of local models. macOS will also ask Terminal
@@ -55,15 +55,20 @@ times.
 
 Sentence timing is synchronized; word timing is approximate because the voice engines
 do not provide phoneme timestamps. Chinese reveals by character and English by
-approximate syllable timing. With audio paused, translations appear immediately.
+approximate syllable timing. With audio off or paused, committed English from the local
+cascade appears before voice synthesis. Resuming audio keeps the transcript and synchronizes
+new translations to playback.
 
 ## Captions on the projector
 
 The room can read along without a phone. In the console's Listeners card, **Pop out
 captions** opens a strip that stays on top of a fullscreen slideshow and shows only the
 newest translation, with the original above it if you tick **Show original**. The room
-already hears the preacher, so each translation appears as soon as it exists rather than
-waiting for the voice. Drag the strip onto the projector screen and size it there.
+already hears the preacher, so committed English from the local cascade goes to the projector
+before voice synthesis. The projector shows the current translation’s sentences in order.
+A newer translation replaces older waiting pieces, not the phone transcript. A displayed piece
+stays until five seconds on screen or 2.5 seconds after a newer translation arrives, whichever comes first.
+Drag the strip onto the projector screen and size it there.
 
 It needs Chrome or Edge. A separate presentation computer opens the `https://` caption
 address shown under the button and clicks past a certificate warning once; the
@@ -112,6 +117,9 @@ python3 tests/test_bridge.py
 python3 tests/check_pages.py
 node tests/check_listener.js
 node tests/check_console.js
+node tests/check_captions.js
+python3 tests/test_early_captions.py
+python3 tests/check_caption_pipeline.py  # in the installed speech-to-speech virtualenv
 ```
 
 For ordinary use, the operator console is the manual. If something unusual happens,

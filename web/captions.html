@@ -13,7 +13,7 @@
        font:700 min(22vh,6vw)/1.2 system-ui,"PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif;
        text-shadow:0 2px 6px #000}
   #src{font-size:.5em;font-weight:500;color:#bbb}
-  #bar{position:fixed;z-index:1;top:1rem;left:1rem;right:1rem;display:flex;gap:1rem;align-items:center;
+  #bar{position:fixed;z-index:1;top:1rem;left:1rem;right:1rem;display:flex;flex-wrap:wrap;gap:1rem;align-items:center;
        font:15px/1.4 system-ui,sans-serif;color:#aaa}
   #bar[hidden]{display:none}
   #float{padding:.6rem 1.2rem;border:0;border-radius:999px;background:#9fb8d4;color:#08151c;
@@ -48,8 +48,8 @@
     fit();
   });
   if (window.top !== window) $("bar").hidden = true;
-  // The room hears the preacher live, so each translation shows the moment it arrives,
-  // not when the translated voice reaches it, and is cleared once the preacher stops.
+  // The room hears the preacher live, so captions do not wait for translated audio. A newer
+  // translation waits at most 2.5 seconds; pieces of a single translation can get five seconds each.
   const CLEAR_AFTER_MS = 20000;
   let clearTimer;
   // The original is shown with its own translation, not as it is heard: by the time a
@@ -107,31 +107,63 @@
     heard.delete(line.id); heard.set(line.id, line.text);     // a re-transcription updates it
     if (heard.size > 20) heard.delete(heard.keys().next().value);
   } catch (error) { console.error("Bad subtitle event", error); } };
-  // Pieces wait their turn: each but a caption's last stays PIECE_MS, and the last stays until
-  // the next caption, or is cleared once the preacher stops.
-  const PIECE_MS = 5000;
+  const PIECE_MS = 5000, LIVE_WAIT_MS = 2500;
   const queue = [];
+  let showTimer, showAt, shownAt, shownId;
+  const traceCaptions = /[?&]timings=1(?:&|$)/.test(location.search);
   const show = () => {
+    showTimer = showAt = undefined;
     const piece = queue.shift();
+    if (!piece) return;
     src.textContent = $("showsrc").checked ? piece.src : "";
     out.textContent = piece.text;
+    shownAt = performance.now();
+    shownId = piece.line.id;
+    if (traceCaptions && shownId != null)
+      requestAnimationFrame(() => console.info("latency " + JSON.stringify({stage: "browser_projector", id: piece.line.id, ms: performance.now()})));
     fit();
     clearTimeout(clearTimer);
-    // ponytail: halves the wait once a later caption is waiting; drop stale pieces if the room still falls behind
-    const behind = queue.length && queue.at(-1).line !== piece.line;
-    if (queue.length) setTimeout(show, behind ? PIECE_MS / 2 : PIECE_MS);
-    else clearTimer = setTimeout(() => { src.textContent = out.textContent = ""; }, CLEAR_AFTER_MS);
+    if (queue.length) {
+      showAt = performance.now() + PIECE_MS;
+      showTimer = setTimeout(show, PIECE_MS);
+    } else clearTimer = setTimeout(clearCaption, CLEAR_AFTER_MS);
   };
+  const clearCaption = () => {
+    src.textContent = out.textContent = "";
+    shownAt = shownId = undefined;
+  };
+  es.addEventListener("caption-revoked", (event) => { try {
+    const {id} = JSON.parse(event.data);
+    for (let i = queue.length - 1; i >= 0; i--) if (queue[i].line.id === id) queue.splice(i, 1);
+    if (shownId === id) {
+      clearTimeout(showTimer); clearTimeout(clearTimer);
+      clearCaption(); show();
+    } else if (!queue.length && showTimer !== undefined) {
+      clearTimeout(showTimer); showTimer = showAt = undefined;
+      clearTimer = setTimeout(clearCaption, Math.max(0, shownAt + CLEAR_AFTER_MS - performance.now()));
+    }
+  } catch (error) { console.error("Bad caption revocation", error); } });
   es.addEventListener("caption", (event) => { try {
     const line = JSON.parse(event.data);
+    if (traceCaptions && line.id != null)
+      console.info("latency " + JSON.stringify({stage: "projector_receipt", id: line.id, ms: performance.now()}));
     const original = $("showsrc").checked ? heard.get(line.reply_to) ?? "" : "";
     const shown = [src.textContent, out.textContent];
     src.textContent = original;
     const parts = pieces(line.text);
     [src.textContent, out.textContent] = shown;
-    const waiting = queue.length > 0;          // a piece of the last caption is still on its timer
+    const continuesShown = line.id != null && line.id === shownId;
+    if (line.id == null || queue[0]?.line.id !== line.id) queue.length = 0;
     queue.push(...parts.map((text) => ({ line, src: original, text })));
-    if (!waiting) show();
+    if (shownAt === undefined) show();
+    else {
+      const now = performance.now();
+      const deadline = Math.min(shownAt + PIECE_MS, continuesShown ? Infinity : now + LIVE_WAIT_MS,
+                                showAt ?? Infinity);
+      clearTimeout(showTimer);
+      showAt = deadline;
+      showTimer = setTimeout(show, Math.max(0, deadline - now));
+    }
   } catch (error) { console.error("Bad caption event", error); } });
 
   // Document Picture-in-Picture: a window that stays above everything, a fullscreen

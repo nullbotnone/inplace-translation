@@ -1,0 +1,111 @@
+/* Check projector reading time, live deadlines and retention of the newest caption's pieces. */
+const fs = require('fs');
+const vm = require('vm');
+const assert = require('assert');
+const page = fs.readFileSync(`${__dirname}/../web/captions.html`, 'utf8');
+const script = page.slice(page.indexOf('<script>') + 8, page.lastIndexOf('</script>'));
+
+function projector() {
+  let now = 0, nextId = 0, source;
+  const timers = new Map();
+  const ids = Object.fromEntries(['cap', 'src', 'out', 'bar', 'showsrc', 'float', 'hint'].map(id => [id, {
+    textContent: '', style: {}, checked: false, clientHeight: 500, offsetHeight: 0,
+  }]));
+  Object.defineProperty(ids.out, 'offsetHeight', {get: () => Math.ceil(ids.out.textContent.length / 20) * 250});
+  const storage = new Map();
+  const context = {
+    document: {getElementById: id => ids[id]},
+    window: {top: null, isSecureContext: true}, localStorage: {getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value)},
+    getComputedStyle: () => ({paddingTop: '0'}), addEventListener: () => {},
+    EventSource: class { constructor() {source = this; this.handlers = {};} addEventListener(name, cb) {this.handlers[name] = cb;} },
+    setTimeout: (fn, delay) => {const id = ++nextId; timers.set(id, {fn, at: now + delay}); return id;},
+    clearTimeout: id => timers.delete(id),
+    location: {protocol: 'http:', hostname: 'localhost'}, console,
+    performance: {now: () => now},
+  };
+  context.window.top = context.window;
+  vm.createContext(context); vm.runInContext(script, context);
+  function advance(ms) {
+    const end = now + ms;
+    while (true) {
+      const entry = [...timers].sort((a, b) => a[1].at - b[1].at)[0];
+      if (!entry || entry[1].at > end) break;
+      timers.delete(entry[0]); now = entry[1].at; entry[1].fn();
+    }
+    now = end;
+  }
+  function caption(text, id) {source.handlers.caption({data: JSON.stringify({text, id})});}
+  function revoke(id) {source.handlers['caption-revoked']({data: JSON.stringify({id})});}
+  return {ids, caption, advance, revoke};
+}
+
+const live = projector();
+live.caption('For God so loved the world that he gave his only Son, so that everyone who believes in him may have eternal life.');
+assert(live.ids.out.textContent.startsWith('For God so loved the world'));
+live.advance(100);
+live.caption('He gave his only Son.');
+live.advance(100);
+live.caption('Whoever believes in him shall have eternal life.');
+live.advance(2500);
+assert.equal(live.ids.out.textContent, 'Whoever believes in him shall have', 'newest waiting caption must reach the screen within 2.5 seconds');
+live.advance(5000);
+assert.equal(live.ids.out.textContent, 'eternal life.', 'the newest caption’s remaining piece must not be dropped');
+
+const busy = projector();
+busy.caption('For God so loved the world that he gave his only Son, so that everyone who believes in him may have eternal life.');
+busy.advance(100); busy.caption('He gave his only Son.');
+busy.advance(2000); busy.caption('The light shines in the darkness.');
+busy.advance(500);
+assert.equal(busy.ids.out.textContent, 'The light shines in the darkness.', 'new arrivals must not postpone the existing deadline');
+
+const short = projector();
+short.caption('For God so loved the world.');
+short.advance(100); short.caption('He gave his only Son.');
+assert.equal(short.ids.out.textContent, 'For God so loved the world.', 'a just-shown caption must remain visible');
+short.advance(2499);
+assert.equal(short.ids.out.textContent, 'For God so loved the world.');
+short.advance(1);
+assert.equal(short.ids.out.textContent, 'He gave his only Son.', 'the new caption must appear within 2.5 seconds');
+
+const aged = projector();
+aged.caption('For God so loved the world.');
+aged.advance(4500); aged.caption('He gave his only Son.');
+aged.advance(500);
+assert.equal(aged.ids.out.textContent, 'He gave his only Son.', 'a caption already visible for five seconds must give way');
+
+const sentences = projector();
+sentences.caption('The light shines in the darkness.', 'translation:earlier');
+sentences.advance(100);
+sentences.caption('God is love.', 'translation:love');
+sentences.advance(400);
+sentences.caption('Abide in him.', 'translation:love');
+sentences.caption('Love one another.', 'translation:love');
+sentences.advance(2100);
+assert.equal(sentences.ids.out.textContent, 'God is love.', 'the arriving translation must start with its first sentence');
+sentences.advance(4999);
+assert.equal(sentences.ids.out.textContent, 'God is love.', 'another sentence in the same translation does not cut the reading hold');
+sentences.advance(1);
+assert.equal(sentences.ids.out.textContent, 'Abide in him.', 'the middle sentence must not be skipped');
+sentences.advance(5000);
+assert.equal(sentences.ids.out.textContent, 'Love one another.', 'the remaining sentence must be shown');
+sentences.caption('God abides in us.', 'translation:love');
+sentences.advance(2500);
+assert.equal(sentences.ids.out.textContent, 'Love one another.', 'a late sentence in the same response must not shorten the hold');
+sentences.caption('He gave his only Son.', 'translation:son');
+sentences.advance(2500);
+assert.equal(sentences.ids.out.textContent, 'He gave his only Son.', 'newer translations supersede the old response queue');
+sentences.advance(5000);
+assert.equal(sentences.ids.out.textContent, 'He gave his only Son.', 'pieces dropped from an older translation do not return');
+
+// A cancelled response must leave neither a visible piece nor a waiting one.
+const cancelled = projector();
+cancelled.caption('The light shines in the darkness.', 'translation:light');
+cancelled.advance(100);
+cancelled.caption('He gave his only Son.', 'translation:son');
+cancelled.revoke('translation:light');
+assert.equal(cancelled.ids.out.textContent, 'He gave his only Son.');
+cancelled.caption('The Word was God.', 'translation:word');
+cancelled.revoke('translation:word');
+cancelled.advance(2500);
+assert.equal(cancelled.ids.out.textContent, 'He gave his only Son.');
+console.log('ok: stay-live projector captions and cancelled-response cleanup');
