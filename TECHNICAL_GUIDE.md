@@ -425,6 +425,9 @@ All of this lives in the console; the notes below are why each one is there.
   bridge's continuous PCM clock, including silence between turns. The difference maps it
   directly into `audio.currentTime`, so separate MP3/SSE network bursts, a rebuffer, catch-up
   playback, startup, and reconnects cannot move one line independently of its voice.
+  If a subtitle reader falls behind enough to fill its queue, the bridge closes that
+  response instead of draining stale messages. A blocked socket write times out after
+  five seconds. The browser reconnects automatically and receives new captions.
 
   TTS engines can also put silent PCM around a sentence. The bridge finds the first and last
   audible samples and uses those bounds for the line's start and reveal duration; generated
@@ -516,6 +519,7 @@ python3 tests/test_bridge.py   # pacing, listener eviction, subtitle fan-out, co
                                # clean shutdown on TERM/HUP, console refuses the LAN, the mic
                                # watchdog, and the prompt and proxy the omni engine needs
 python3 tests/test_audio_backlog.py  # first fresh PCM block and subtitle timing after a drop
+python3 tests/test_subtitle_stream.py  # HTTP subtitle eviction, reconnect, and blocked writes
 python3 tests/check_pages.py   # every label in 简/繁/EN, both themes complete, no dead ids, the
                                # theme toggle always flips, and the console script runs against both
                                # engines (needs node)
