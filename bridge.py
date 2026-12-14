@@ -45,6 +45,7 @@ MP3_CHUNK = 256                   # one mp3 frame at this bitrate and rate, in b
                                   # 1024 held four frames back: 303 ms before the first byte
                                   # left the encoder, against 124 ms a frame at a time.
 MAX_QUEUED = 10 * BITRATE // 8 // MP3_CHUNK   # ~10 s buffered per listener before eviction
+SUBTITLE_WRITE_TIMEOUT_S = 5
 PCM_SPEECH_FLOOR = 128            # ignore digital silence at the head and tail of TTS output
 OMNI_PORT = 8770                  # the audio-in model's own OpenAI server
 OMNI_MODEL = "mlx-community/Qwen3-Omni-30B-A3B-Instruct-8bit"
@@ -294,26 +295,28 @@ class Fanout:
     """One producer, many HTTP listeners. A listener that stops draining is dropped."""
 
     def __init__(self, maxq):
-        self.qs, self.maxq, self.lock = set(), maxq, threading.Lock()
+        self.qs, self.maxq, self.lock = {}, maxq, threading.Lock()
 
     def publish(self, item):
         with self.lock:
-            for q in list(self.qs):
+            for q, evicted in list(self.qs.items()):
                 if q.qsize() > self.maxq:
-                    self.qs.discard(q)
+                    if evicted is not None:
+                        evicted.set()
+                    del self.qs[q]
                 else:
                     q.put(item)
 
     @contextlib.contextmanager
-    def subscribe(self):
+    def subscribe(self, *, evicted=None):
         q = queue.Queue()
         with self.lock:
-            self.qs.add(q)
+            self.qs[q] = evicted
         try:
             yield q
         finally:
             with self.lock:
-                self.qs.discard(q)
+                self.qs.pop(q, None)
 
     def count(self):
         with self.lock:
@@ -1433,14 +1436,20 @@ class Handler(BaseHTTPRequestHandler):
 
     def stream_subtitles(self, client, live):
         """Stream public lines plus audio-origin events private to this browser page."""
-        self.send_response(200)
-        for k, v in [("Content-Type", "text/event-stream"), ("Cache-Control", "no-cache"),
-                     ("Connection", "close")]:
-            self.send_header(k, v)
-        self.end_headers()
+        self.connection.settimeout(SUBTITLE_WRITE_TIMEOUT_S)
+        try:
+            self.send_response(200)
+            for k, v in [("Content-Type", "text/event-stream"), ("Cache-Control", "no-cache"),
+                         ("Connection", "close")]:
+                self.send_header(k, v)
+            self.end_headers()
+        except OSError:
+            return
+
+        evicted = threading.Event()
         with contextlib.ExitStack() as stack:
             with subtitle_lock:
-                q = stack.enter_context(subs.subscribe())
+                q = stack.enter_context(subs.subscribe(evicted=evicted))
                 # The projector joins live; phones get recent lines with their original audio
                 # positions. Take the snapshot under the subscription lock to avoid a gap.
                 backlog = [] if live else [
@@ -1452,16 +1461,19 @@ class Handler(BaseHTTPRequestHandler):
                 sync = audio_sessions.get(client)
             try:
                 if sync:
-                    self.wfile.write(
-                        f"event: audio-sync\ndata: {json.dumps(sync)}\n\n".encode())
+                    backlog.insert(0, f"event: audio-sync\ndata: {json.dumps(sync)}\n\n".encode())
                 for item in backlog:
+                    if evicted.is_set():
+                        return
                     self.wfile.write(item)
-                while True:
+                while not evicted.is_set():
                     try:
-                        self.wfile.write(q.get(timeout=15))
+                        item = q.get(timeout=15)
                     except queue.Empty:
-                        self.wfile.write(b":\n\n")
-            except Exception:
+                        item = b":\n\n"
+                    if not evicted.is_set():
+                        self.wfile.write(item)
+            except OSError:
                 pass
             finally:
                 with audio_sessions_lock:

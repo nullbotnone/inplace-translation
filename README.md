@@ -117,6 +117,7 @@ glossary, target language, and voice-buffer changes apply live where possible.
 python3.12 tests/check_launch_agent.py  # uses installed Homebrew FFmpeg; no agent or microphone
 python3 tests/test_bridge.py
 python3 tests/test_audio_backlog.py
+python3 tests/test_subtitle_stream.py
 python3 tests/check_pages.py
 node tests/check_listener.js
 node tests/check_console.js
