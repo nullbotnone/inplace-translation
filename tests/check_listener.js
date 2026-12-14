@@ -377,6 +377,17 @@ ids.a.emit("pause");
 if (ids.b.dataset.mode !== "idle" || responseLines(abides.id)[0]?.children[1].textContent !== abides.text)
   throw new Error("an external pause stranded an audio-timed caption");
 
+const pausedStream = ids.a.src;
+ids.a.paused = false;
+ids.a.emit("play");
+if (ids.a.src === pausedStream || ids.b.dataset.mode !== "loading")
+  throw new Error("an external resume did not rejoin live audio");
+ids.a.emit("playing");
+const resumedStream = ids.a.src;
+ids.b.onclick();
+if (!ids.a.paused || ids.a.src !== resumedStream || ids.b.dataset.mode !== "idle")
+  throw new Error("the first tap after an external resume did not pause playback");
+
 ids.b.onclick();
 ids.a.emit("playing");
 const stalledAudio = Object.fromEntries(ids.a.src.split("?")[1].split("&").map((part) => part.split("=")));

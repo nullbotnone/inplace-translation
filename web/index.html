@@ -129,11 +129,18 @@
     showEarlyText();
     playback("idle", "Resume live · 继续收听", "Audio paused · 音频已暂停");
   };
-  button.onclick = () => {
-    if (wantsAudio && !audio.paused) return pauseListening();
+  const startListening = () => {
     listen().catch(() => { wantsAudio = false; showEarlyText();
       playback("error", "Try audio again · 重试音频", "Audio could not start · 音频无法播放"); });
   };
+  button.onclick = () => {
+    if (wantsAudio && !audio.paused) pauseListening();
+    else startListening();
+  };
+  audio.addEventListener("play", () => {
+    // Resume live instead of playing audio buffered before the external pause.
+    if (!wantsAudio && !audio.paused) startListening();
+  });
   const protectBuffer = () => {
     if (!wantsAudio) return;
     audio.playbackRate = 1;                 // never keep draining the reserve during trouble
