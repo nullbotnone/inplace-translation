@@ -272,6 +272,11 @@ sed "s|__DIR__|$PWD|g" com.church.sermon-translate.plist \
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.church.sermon-translate.plist
 ```
 
+The agent does not read your shell profiles. If FFmpeg is not already on `PATH`,
+`start.sh` finds it in `/opt/homebrew/bin`, the default Homebrew location on Apple
+Silicon. An existing agent uses the same `start.sh` on its next start; you do not
+need to reinstall its plist for this fallback.
+
 ```bash
 tail -f sermon.log                                               # what it's doing
 launchctl kickstart -k gui/$(id -u)/com.church.sermon-translate  # restart it

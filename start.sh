@@ -34,6 +34,10 @@ if ! .venv/bin/python -c 'import sys; sys.exit(sys.version_info[:2] >= (3, 13))'
     echo "Rebuild it:  rm -rf .venv && python3.12 -m venv .venv" >&2
     exit 1
 fi
+# launchd does not load shell profiles. Export the fallback so the bridge sees it too.
+if ! command -v ffmpeg >/dev/null && [ -x /opt/homebrew/bin/ffmpeg ]; then
+    export PATH="$PATH:/opt/homebrew/bin"
+fi
 if ! command -v ffmpeg >/dev/null; then
     echo "ffmpeg is missing. Install it with:  brew install ffmpeg" >&2
     exit 1
