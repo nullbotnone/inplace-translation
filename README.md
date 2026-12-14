@@ -120,6 +120,7 @@ python3 tests/test_bridge.py
 python3 tests/test_audio_backlog.py
 python3 tests/test_subtitle_stream.py
 python3 tests/check_operator_http.py
+python3 tests/test_lifecycle.py
 python3 tests/check_pages.py
 node tests/check_listener.js
 node tests/check_console.js

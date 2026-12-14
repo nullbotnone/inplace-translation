@@ -213,9 +213,8 @@ def check(console, captions, model, pipeline):
         assert forwarded["messages"] == [{"role": "user", "content": [
             {"type": "input_audio"}, {"type": "text", "text": "Translate into Chinese."}]}]
     with (patch.object(bridge, "OMNI_PYTHON", Path(sys.executable)),
-          patch.object(bridge, "port_open", side_effect=[False, True]),
-          patch.object(pipeline, "_set"), patch.object(bridge.subprocess, "Popen") as spawn):
-        pipeline._start_omni()
+          patch.object(bridge.subprocess, "Popen") as spawn):
+        pipeline._launch_omni()
     (command,), _ = spawn.call_args
     assert command[command.index("--host") + 1] == "127.0.0.1"
     print("Omni: only the provisioned local client reached the model; JSON and SSE returned 200. "

@@ -113,6 +113,11 @@ pipeline from another window is the one your sermon goes through, whatever it wa
 for. If that copy exits, the bridge now says `[error] the pipeline closed the connection`
 rather than sitting there claiming to translate.
 
+**Stop also cancels startup.** You can press it while the console says Starting, including
+while the models load or the bridge connects. A late connection from that start cannot reopen
+the microphone. Restart shuts down the previous session before starting a replacement; it
+waits for shutdown, not for the new models to load.
+
 macOS will ask Terminal for microphone permission the first time `bridge.py` runs. If the
 prompt never appears, grant it by hand in System Settings → Privacy & Security → Microphone.
 
@@ -541,10 +546,12 @@ python3 tests/test_bridge.py   # pacing, listener eviction, subtitle fan-out, co
 python3 tests/test_audio_backlog.py  # first fresh PCM block and subtitle timing after a drop
 python3 tests/test_subtitle_stream.py  # HTTP subtitle eviction, reconnect, and blocked writes
 python3 tests/check_operator_http.py  # browser writes, LAN restrictions and Omni authorization
+python3 tests/test_lifecycle.py        # stop during load and connect; overlapping restarts
 python3 tests/check_pages.py   # every label in 简/繁/EN, both themes complete, no dead ids, the
                                # theme toggle always flips, and the console script runs against both
                                # engines (needs node)
 ```
 
-The pipeline itself has no self-check here: start it and read `sermon.log`, where every
-transcript and its translation is printed as it happens.
+The lifecycle check uses a loopback console and stand-ins for model readiness, the
+WebSocket, and the microphone. To check actual translation, start the pipeline and read
+`sermon.log`, where every transcript and its translation is printed as it happens.
