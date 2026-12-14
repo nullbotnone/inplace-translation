@@ -184,8 +184,17 @@ sessions:
   restart, because the prompt is rebuilt per session update.
 - **Live transcript** — what was heard and what was said, as it happens.
 
-The console binds to localhost only, so nobody on the church wifi can stop your broadcast from
-their phone. Use the Mac itself.
+Open the operator console on the same Mac using the local HTTP address shown at startup.
+The bridge rejects operator requests from the LAN, and browser writes must come from the same
+local address and port as the console. The listener and projector pages still work over the LAN.
+These checks protect against browser requests from other sites; they do not isolate untrusted
+programs running on the Mac.
+
+The bridge gives the Omni pipeline a separate, temporary credential when it launches the child.
+That credential works only for the local Omni proxy, not for browser controls. The bridge starts
+its model server on loopback. If you start that server separately, bind it to `127.0.0.1` too.
+If an old Omni pipeline survives an unexpected bridge exit, stop it before restarting the bridge
+so the new pipeline receives the new credential.
 
 ### Measuring caption latency
 
@@ -521,6 +530,7 @@ python3 tests/test_bridge.py   # pacing, listener eviction, subtitle fan-out, co
                                # watchdog, and the prompt and proxy the omni engine needs
 python3 tests/test_audio_backlog.py  # first fresh PCM block and subtitle timing after a drop
 python3 tests/test_subtitle_stream.py  # HTTP subtitle eviction, reconnect, and blocked writes
+python3 tests/check_operator_http.py  # browser writes, LAN restrictions and Omni authorization
 python3 tests/check_pages.py   # every label in 简/繁/EN, both themes complete, no dead ids, the
                                # theme toggle always flips, and the console script runs against both
                                # engines (needs node)

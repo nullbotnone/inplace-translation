@@ -7,7 +7,7 @@ an operator console at http://localhost:8000/admin
 
     python3 bridge.py
 """
-import argparse, array, base64, contextlib, json, queue, re, signal, socket, subprocess, sys, threading, time
+import argparse, array, base64, contextlib, json, os, queue, re, secrets, signal, socket, subprocess, sys, threading, time
 import urllib.error, urllib.parse, urllib.request
 from collections import deque
 from difflib import SequenceMatcher
@@ -50,6 +50,7 @@ PCM_SPEECH_FLOOR = 128            # ignore digital silence at the head and tail 
 OMNI_PORT = 8770                  # the audio-in model's own OpenAI server
 OMNI_MODEL = "mlx-community/Qwen3-Omni-30B-A3B-Instruct-8bit"
 OMNI_PYTHON = HERE / ".venv-omni/bin/python"   # mlx-vlm needs its own venv; see README
+_OMNI_PROXY_KEY = secrets.token_urlsafe(32)
 MIC_DEAD_S = 3                    # no callback for this long means the input is gone
 LOAD_TIMEOUT_S = 3600             # the port stays shut until the models are downloaded, and
                                   # the 35B option is a 37.7 GB first run. A pipeline that dies
@@ -647,7 +648,7 @@ class Pipeline:
             if self.cfg["engine"] == "omni":
                 self._start_omni()
             if not port_open(S2S_PORT):
-                self.proc = subprocess.Popen(self._command(), cwd=HERE)
+                self.proc = self._launch_pipeline()
                 self._set("starting", self._loading_message())
                 deadline = time.monotonic() + LOAD_TIMEOUT_S
                 while not port_open(S2S_PORT):
@@ -696,7 +697,8 @@ class Pipeline:
                                f"setup of the audio model's venv")
         self._set("starting", "loading the audio model (38.8 GB)")
         self.omni = subprocess.Popen([str(OMNI_PYTHON), "-m", "mlx_vlm.server",
-                                      "--model", OMNI_MODEL, "--port", str(OMNI_PORT)],
+                                      "--model", OMNI_MODEL, "--host", "127.0.0.1",
+                                      "--port", str(OMNI_PORT)],
                                      cwd=HERE, stdout=subprocess.DEVNULL,
                                      stderr=subprocess.DEVNULL)
         deadline = time.monotonic() + LOAD_TIMEOUT_S
@@ -707,8 +709,20 @@ class Pipeline:
                 raise RuntimeError("the audio model did not answer on :%d in time" % OMNI_PORT)
             time.sleep(1)
 
-    def _command(self):
-        c = self.cfg
+    def _launch_pipeline(self):
+        cfg = self.cfg.copy()
+        env = None
+        if cfg["engine"] == "omni":
+            # The pinned client takes its bearer from the environment if no CLI key is given.
+            # Only this child needs the per-bridge key, and its request must stay on loopback.
+            env = dict(os.environ, OPENAI_API_KEY=_OMNI_PROXY_KEY)
+            no_proxy = env.get("no_proxy") or env.get("NO_PROXY")
+            env["no_proxy"] = env["NO_PROXY"] = (
+                f"{no_proxy},127.0.0.1" if no_proxy else "127.0.0.1")
+        return subprocess.Popen(self._command(cfg), cwd=HERE, env=env)
+
+    def _command(self, cfg=None):
+        c = self.cfg if cfg is None else cfg
         # Only pass flags for the selected voice backend: a stray --kokoro_* or --piper_*
         # under Qwen3-TTS is a startup error. Kokoro's language code is the voice name's own
         # first letter, so the phonemiser and the voice can never disagree.
@@ -1345,11 +1359,39 @@ class Handler(BaseHTTPRequestHandler):
     # a saving of nothing. The base class has the switch; it is off by default.
     disable_nagle_algorithm = True
 
-    # ponytail: the console is localhost-only, so nobody on the church wifi can stop the
-    # broadcast. If an operator ever needs it from a tablet, add a token to the URL.
     def local_only(self):
         if self.client_address[0] not in ("127.0.0.1", "::1"):
             self.send_error(403, "The console is only available on this Mac")
+            return False
+        return True
+
+    def console_authority(self):
+        if not self.local_only():
+            return None
+        port = self.server.server_port
+        suffix = f":{port}" if port != 80 else ""
+        allowed = {f"{name}{suffix}" for name in ("localhost", "127.0.0.1", "[::1]")}
+        hosts = self.headers.get_all("Host", [])
+        # Derive the allowed names and port locally, not from Host or forwarded headers.
+        if port != HTTP_PORT or len(hosts) != 1 or hosts[0] not in allowed:
+            self.send_error(403, "Use the local HTTP console address")
+            return None
+        return hosts[0]
+
+    def allow_console_write(self, authority):
+        if self.headers.get_all("Origin") != [f"http://{authority}"]:
+            self.send_error(403, "Write must come from the local operator console")
+            return False
+        if self.headers.get_content_type() != "application/json":
+            self.send_error(415, "Console writes require application/json")
+            return False
+        return True
+
+    def allow_omni_request(self):
+        auth = self.headers.get_all("Authorization", [])
+        if ("Origin" in self.headers or "Sec-Fetch-Site" in self.headers or len(auth) != 1
+                or not secrets.compare_digest(auth[0].encode(), f"Bearer {_OMNI_PROXY_KEY}".encode())):
+            self.send_error(403, "This endpoint is reserved for the local Omni pipeline")
             return False
         return True
 
@@ -1361,10 +1403,12 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def send_file(self, name, ctype):
+    def send_file(self, name, ctype, *, allow_framing=True):
         body = (HERE / "web" / name).read_bytes()
         self.send_response(200)
         self.send_header("Content-Type", ctype)
+        if not allow_framing:
+            self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
         # The console is read fresh from disk on every request, but a browser that cached an
         # older copy will happily show it for the rest of the day -- so a control added by an
         # update is simply missing, with nothing to say why.
@@ -1499,21 +1543,21 @@ class Handler(BaseHTTPRequestHandler):
             # Not localhost-only: the slideshow often runs on another computer in the room.
             self.send_file("captions.html", "text/html; charset=utf-8")
         elif path == "/admin":
-            if self.local_only():
-                self.send_file("admin.html", "text/html; charset=utf-8")
+            if self.console_authority():
+                self.send_file("admin.html", "text/html; charset=utf-8", allow_framing=False)
         elif path == "/api/events":
-            if self.local_only():
+            if self.console_authority():
                 self.stream(events, "text/event-stream",
                             [("status", pipeline.status())] + [("line", l) for l in list(recent)])
         elif path == "/api/glossary":
-            if self.local_only():
+            if self.console_authority():
                 self.send_json({"text": GLOSSARY_PATH.read_text()
                                 if GLOSSARY_PATH.exists() else ""})
         elif path == "/api/glossary/example":
-            if self.local_only():
+            if self.console_authority():
                 self.send_file("glossary.example.txt", "text/plain; charset=utf-8")
         elif path == "/api/devices":
-            if self.local_only():
+            if self.console_authority():
                 self.send_json(devices())
         elif path == "/favicon.svg":
             self.send_file("favicon.svg", "image/svg+xml")
@@ -1535,7 +1579,7 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self.send_file("index.html", "text/html; charset=utf-8")
 
-    def omni_proxy(self, body):
+    def omni_proxy(self, req):
         """Sit between the pipeline and the audio-in model's server.
 
         The pipeline delivers its instructions as a system message, and mlx-vlm's server
@@ -1543,11 +1587,6 @@ class Handler(BaseHTTPRequestHandler):
         truncated answer ('<|im_start|>user\\nJohn three'). The same text works when it rides
         in the user turn, after the audio -- before the audio and it transcribes instead of
         translating. So move it, forward, and stream the answer back."""
-        try:
-            req = json.loads(body)
-        except ValueError as exc:
-            return self.send_error(400, f"bad proxy body: {exc}")
-
         messages, carried = [], []
         for m in req.get("messages", []):
             if m.get("role") == "system":
@@ -1568,7 +1607,8 @@ class Handler(BaseHTTPRequestHandler):
             f"http://127.0.0.1:{OMNI_PORT}/v1/chat/completions",
             data=json.dumps(req).encode(), headers={"Content-Type": "application/json"})
         try:
-            r = urllib.request.urlopen(upstream, timeout=600)
+            direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            r = direct.open(upstream, timeout=600)
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", "replace")[:300]
             print(f"!! the audio model rejected the request: {exc.code} {detail}", flush=True)
@@ -1619,22 +1659,33 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write(b"data: " + json.dumps(event).encode() + b"\n\n")
 
     def do_POST(self):
-        if not self.local_only():
+        authority = self.console_authority()
+        if authority is None:
             return
-        length = int(self.headers.get("Content-Length") or 0)
+        path = self.path.split("?", 1)[0]
+        omni = path == "/omni/v1/chat/completions"
+        if omni:
+            if not self.allow_omni_request():
+                return
+        elif not self.allow_console_write(authority):
+            return
         # A turn of audio arrives here base64'd -- 20 s of it is about 850 KB -- so the proxy
         # needs far more headroom than a console form post.
-        cap = 64 << 20 if self.path.startswith("/omni/") else 1 << 20
-        if length > cap:
-            return self.send_error(413, "too large")
+        cap = 64 << 20 if omni else 1 << 20
         try:
+            length = int(self.headers.get("Content-Length") or 0)
+            if length < 0:
+                return self.send_error(400, "invalid content length")
+            if length > cap:
+                return self.send_error(413, "too large")
             body = self.rfile.read(length)
             data = json.loads(body) if body else {}
         except (ValueError, OSError) as exc:
             return self.send_error(400, f"bad request body: {exc}")
-        path = self.path.split("?")[0]
-        if path == "/omni/v1/chat/completions":
-            return self.omni_proxy(body)
+        if not isinstance(data, dict):
+            return self.send_error(400, "request body must be a JSON object")
+        if omni:
+            return self.omni_proxy(data)
         if path == "/api/start":
             pipeline.start()
         elif path == "/api/stop":
