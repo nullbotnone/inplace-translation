@@ -269,7 +269,12 @@ floating window is opaque and has a thin title bar; that is the
 browser's, not this page's. Firefox and Safari do not support it.
 
 Settings are stored in `config.json` next to the script. You can edit that file instead if you
-prefer; the console just writes the same file.
+prefer. If it cannot be read as a JSON object, the console starts with defaults. When only
+individual settings are invalid, the console keeps the valid values and uses defaults for the
+rest. The console warns you to review the settings before starting, and `sermon.log` gives the
+reason or names the affected settings. Startup leaves the original file untouched. If you want
+to keep it after saving a setting in the console, make a copy first: saving replaces the file
+with a complete, validated version.
 
 ## Running it without you
 
