@@ -5,7 +5,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import bridge
@@ -39,6 +39,23 @@ class SettingsTest(unittest.TestCase):
                                                 device="USB Audio CODEC", lead_ms=650))
         self.assertFalse(pipeline.update({"lead_ms": 650}))
         self.assertEqual(self.path.read_bytes(), raw)
+
+    def test_topic_changes_update_the_live_prompt_without_restart(self):
+        with patch.object(bridge, "GLOSSARY_PATH", self.path.parent / "glossary.txt"):
+            pipeline = bridge.Pipeline()
+            pipeline.state, pipeline.ws = "running", Mock()
+            self.assertEqual(pipeline.cfg["topic"], "")
+            for bad in [None, ["input"], "x" * 161, "first\nsecond"]:
+                self.assertFalse(pipeline.update({"topic": bad}))
+            pipeline.ws.send.assert_not_called()
+            for topic in ("Battery design workshop", "细胞生物学", ""):
+                self.assertFalse(pipeline.update({"topic": topic}))
+                pipeline.ws.send.assert_called_once()
+                message = json.loads(pipeline.ws.send.call_args.args[0])
+                prompt = message["session"]["instructions"]
+                self.assertEqual(prompt, bridge.instructions(dict(bridge.DEFAULTS, topic=topic)))
+                self.assertEqual(bridge.Pipeline().cfg["topic"], topic)
+                pipeline.ws.send.reset_mock()
 
     def test_interrupted_replacement_keeps_saved_and_active_settings(self):
         raw = b'{"source":"zh","target":"en","device":null}\n'

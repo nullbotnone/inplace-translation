@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<title>Sermon Translation · Console</title>
+<title>In-place Translation · Console</title>
 <style>
   :root{
     color-scheme:dark;
@@ -117,7 +117,7 @@
   .card > label:last-of-type{margin-bottom:.6rem}
   .card .hint:last-child{margin-top:auto;padding-top:.6rem}
   label span{display:block;margin-bottom:.3rem;font-size:.82rem;color:var(--dim)}
-  select,input[type=number],textarea{width:100%;font:inherit;font-size:.88rem;color:var(--ink);
+  select,input[type=number],input[type=text],textarea{width:100%;font:inherit;font-size:.88rem;color:var(--ink);
     background:var(--surface-2);border:1px solid var(--line);border-radius:9px;padding:.64rem .75rem;
     outline:0;transition:border-color .16s,box-shadow .16s}
   select:focus-visible,input:focus-visible,textarea:focus-visible,button:focus-visible,.url:focus-visible{
@@ -161,7 +161,7 @@
   .count.warn{color:var(--warn)}
 
   /* max-height is what makes it scroll: flex:1 with no upper bound just grows to fit
-     the content, so overflow-y never engages and the card gets taller all service. */
+     the content, so overflow-y never engages and the card gets taller throughout the session. */
   #log{margin:0;padding:0;list-style:none;flex:1;min-height:8rem;max-height:17rem;
        overflow-y:auto;overscroll-behavior:contain}
   #log li{padding:.5rem 0;border-bottom:1px solid var(--line)}
@@ -193,13 +193,13 @@
 <header>
   <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#071013"/><path d="M6 10a4 4 0 0 1 4-4h12a4 4 0 0 1 4 4v7a4 4 0 0 1-4 4h-8l-5 5v-5h-1a2 2 0 0 1-2-2z" fill="#f1eadb"/><rect x="10" y="10" width="12" height="2.6" rx="1.3" fill="#071013"/><rect x="10" y="14.8" width="7.5" height="2.6" rx="1.3" fill="#8fa7c2"/></svg>
   <div class="brand">
-    <h1 data-zh="讲道翻译控制台" data-tw="講道翻譯控制台" data-en="Sermon Translation"></h1>
+    <h1 data-zh="实时翻译控制台" data-tw="即時翻譯控制台" data-en="In-place Translation"></h1>
     <p data-zh="现场翻译运行与监听" data-tw="現場翻譯執行與監聽"
        data-en="Live translation control and monitoring"></p>
   </div>
   <span class="grow"></span>
   <!-- No data-* translation on this element: labels() writes textContent, which would
-       replace these buttons with the label text. The sermon's languages are named in
+       replace these buttons with the label text. The input and output languages are named in
        their own card, so a static aria-label is enough to tell the two apart. -->
   <div class="seg" role="group" id="langseg" aria-label="Console language">
     <button type="button" data-lang="zh">简</button>
@@ -223,7 +223,7 @@
 
 <section class="readiness" aria-label="Service readiness">
   <div class="signal">
-    <span class="signal-label" data-zh="服务状态" data-tw="聚會狀態" data-en="Service status"></span>
+    <span class="signal-label" data-zh="服务状态" data-tw="服務狀態" data-en="Service status"></span>
     <span class="state" id="state" data-s="stopped" role="status" aria-live="polite">
       <i aria-hidden="true"></i><span id="statetext"></span>
     </span>
@@ -245,23 +245,27 @@
 <div class="cards">
 
   <section class="card">
-    <h2 data-zh="讲道语言" data-tw="講道語言" data-en="Sermon languages"></h2>
+    <h2 data-zh="语言" data-tw="語言" data-en="Languages"></h2>
     <label data-cascade-only>
-      <span data-zh="讲员说的语言" data-tw="講員說的語言" data-en="The preacher speaks"></span>
+      <span data-zh="输入语言" data-tw="輸入語言" data-en="Spoken language"></span>
       <select id="source">
         <option value="en" data-zh="英文" data-tw="英文" data-en="English"></option>
         <option value="zh" data-zh="中文" data-tw="中文" data-en="Chinese"></option>
-        <option value="auto" data-zh="自动判断（讲员会切换语言时）"
-                data-tw="自動判斷（講員會切換語言時）"
-                data-en="Detect automatically (bilingual preaching)"></option>
+        <option value="auto" data-zh="自动检测（中英双语）"
+                data-tw="自動偵測（中英雙語）"
+                data-en="Auto-detect English or Chinese"></option>
       </select>
     </label>
     <label>
-      <span data-zh="听众听到的语言" data-tw="聽眾聽到的語言" data-en="Listeners hear"></span>
+      <span data-zh="翻译成" data-tw="翻譯成" data-en="Translate to"></span>
       <select id="target">
         <option value="zh" data-zh="中文" data-tw="中文" data-en="Chinese"></option>
         <option value="en" data-zh="英文" data-tw="英文" data-en="English"></option>
       </select>
+    </label>
+    <label>
+      <span data-zh="主题（可选）" data-tw="主題（選填）" data-en="Topic (optional)"></span>
+      <input id="topic" type="text" maxlength="160" autocomplete="off">
     </label>
     <p class="hint" id="langhint"></p>
   </section>
@@ -289,9 +293,9 @@
     <label>
       <span data-zh="引擎" data-tw="引擎" data-en="Engine"></span>
       <select id="engine">
-        <option value="cascade" data-zh="Whisper → 翻译模型 → 语音（稳定，建议主日使用）"
-                data-tw="Whisper → 翻譯模型 → 語音（穩定，建議主日使用）"
-                data-en="Whisper → translator → speech (stable; recommended for services)"></option>
+        <option value="cascade" data-zh="Whisper → 翻译模型 → 语音（推荐）"
+                data-tw="Whisper → 翻譯模型 → 語音（建議使用）"
+                data-en="Whisper → translator → speech (recommended)"></option>
         <option value="omni" data-zh="Qwen3-Omni 30B — 直接处理语音，无需识别（实验功能，需 64 GB）"
                 data-tw="Qwen3-Omni 30B — 直接處理語音，無需辨識（實驗功能，需 64 GB）"
                 data-en="Qwen3-Omni 30B — direct audio translation, no recogniser (experimental; requires 64 GB)"></option>
@@ -308,9 +312,9 @@
                 data-zh="Qwen3 8B — 品质较佳，需 24 GB" data-tw="Qwen3 8B — 品質較佳，需 24 GB"
                 data-en="Qwen3 8B — higher quality; requires 24 GB"></option>
         <option value="mlx-community/Qwen3.6-35B-A3B-8bit"
-                data-zh="Qwen3.6 35B — 圣经书卷名最准确，需 64 GB"
-                data-tw="Qwen3.6 35B — 聖經書卷名最準確，需 64 GB"
-                data-en="Qwen3.6 35B — most accurate Bible references; requires 64 GB"></option>
+                data-zh="Qwen3.6 35B — 需 64 GB"
+                data-tw="Qwen3.6 35B — 需 64 GB"
+                data-en="Qwen3.6 35B — requires 64 GB"></option>
       </select>
     </label>
     <div class="row">
@@ -350,9 +354,9 @@
       </label>
     </div>
     <p class="hint"
-       data-zh="语音缓冲：语音断续时调大，语音落后讲员时调小。立即生效。"
-       data-tw="語音緩衝：語音斷續時調大，語音落後講員時調小。立即生效。"
-       data-en="Voice buffer: increase if the audio breaks up, decrease if the voice falls behind the preacher. Takes effect immediately."></p>
+       data-zh="语音断续时调大缓冲，延迟过长时调小。立即生效。"
+       data-tw="語音斷續時調大緩衝，延遲過長時調小。立即生效。"
+       data-en="Increase the buffer if audio breaks up. Reduce it if the translation lags. Changes apply immediately."></p>
     <p class="hint" id="restarthint"></p>
   </section>
 
@@ -392,9 +396,9 @@
       <span class="count" id="glossarycount"></span>
     </div>
     <p class="hint"
-       data-zh="指定专有名词的译法。每句话都会附上此词表，请尽量简短。以 # 开头的行为注释，不会送入模型。保存后于下一句生效，无需重启。"
-       data-tw="指定專有名詞的譯法。每句話都會附上此詞表，請盡量簡短。以 # 開頭的行為註解，不會送入模型。儲存後於下一句生效，無需重啟。"
-       data-en="Defines how proper nouns are translated. It is sent with every sentence, so keep it brief. Lines beginning with # are comments and are never sent to the model. Changes apply to the next sentence; no restart required."></p>
+       data-zh="指定姓名、术语与缩写的译法。请保持简短，以 # 开头的行会被忽略。保存后从下一句生效。"
+       data-tw="指定姓名、術語與縮寫的譯法。請保持簡短，以 # 開頭的行會被忽略。儲存後從下一句生效。"
+       data-en="Set preferred translations for names, terms, and acronyms. Keep the list short. Lines starting with # are ignored. Saved changes apply to the next sentence."></p>
     <textarea id="glossary" spellcheck="false"></textarea>
     <div class="row actions-inline">
       <button id="savegloss" data-zh="保存词表" data-tw="儲存詞表" data-en="Save glossary"></button>
@@ -419,7 +423,7 @@
 
 <script>
 const $ = (id) => document.getElementById(id);
-const CFG = ["source", "target", "device", "model", "tts", "voice", "chat_size",
+const CFG = ["source", "target", "topic", "device", "model", "tts", "voice", "chat_size",
              "min_silence_ms", "lead_ms", "engine"];
 /* Voices, per engine and per language listeners hear. Must match VOICES in bridge.py -- the
    server rejects anything else. Every name is a proper name, which reads the same in all
@@ -445,52 +449,52 @@ const HTML_LANG = { zh: "zh-CN", tw: "zh-TW", en: "en" };
 
 /* Strings the server or the meters produce at runtime, which no data- attribute can carry. */
 const STR = {
-  zh: { stopped:"已停止", starting:"启动中", running:"运行中", degraded:"仅字幕", error:"出错", nolink:"控制台连接中断",
+  zh: { topicHint:"例如：电池设计研讨会", stopped:"已停止", starting:"启动中", running:"运行中", degraded:"仅字幕", error:"出错", nolink:"控制台连接中断",
         audioout:"音频编码器不可用，字幕仍可使用。点击“重启”以重试音频。",
-        sysdefault:"系统默认", rescanned:"设备已重新扫描", omniignores:"Qwen3-Omni 直接处理语音，讲员语言、语言模型与上下文设定均不适用。", omnilang:"听众听到{b}。讲道语言由模型自动侦测。", saved:"已保存", glossarysaved:"词表已保存", exampleadded:"示例已插入。请依贵会需要修改后保存。",
+        sysdefault:"系统默认", rescanned:"设备已重新扫描", omniignores:"Qwen3-Omni 直接处理语音，输入语言、语言模型与上下文句数均不适用。", omnilang:"听众听到{b}。输入语言由模型自动侦测。", saved:"已保存", glossarysaved:"词表已保存", exampleadded:"示例已插入。请按需修改后保存。",
         copied:"听众链接已复制", copyfailed:"复制失败，请手动选取链接。", cleared:"字幕已清空",
         requestfailed:"操作失败，请检查控制台连接。", glossarycount:"{n} 个字符",
         configwarning:"部分已保存的设定无法读取。请在启动前检查备用设定。保存更改会替换 config.json。",
-        configsavefailed:"未能保存设定。请检查 sermon.log。",
+        configsavefailed:"未能保存设定。请检查 translation.log。",
         restarting:"正在重启。模型加载约需一分钟。", restartneeded:"需要重启：刚才更改的设定要重启后才会生效。",
         micprompt:"请对麦克风讲话，音量条应有反应。", micgood:"输入音量正常。", micstandby:"启动后检查输入", micnone:"未检测到输入", micokbrief:"输入正常", micloud:"输入过大",
-        micsilent:"未侦测到音频输入，请检查线路与所选设备。", micclip:"输入音量过载，请调低音控台的输出电平。",
-        direction:"讲道语言为{a}，听众听到{b}。", samelang:"讲道语言与听众语言相同，不会进行翻译。",
-        autolang:"讲员语言设为自动侦测。以{b}讲道的内容将不会翻译，听众端为静音。请指定讲道所用语言。",
+        micsilent:"未侦测到音频输入，请检查线路与所选设备。", micclip:"输入音量过载，请降低输入音量。",
+        direction:"输入语言为{a}，听众听到{b}。", samelang:"输入语言与听众语言相同，不会进行翻译。",
+        autolang:"自动检测已开启。说{b}时会跳过翻译，听众将听不到语音。",
         heard:"听到", translated:"翻译",
         female:"女声", male:"男声",
         voicehint:"只提供听众语言的声音。更改语言或声音后会自动重启。",
         qwen3voice:"Qwen3-TTS 只有一种声音，无法选择。" },
-  tw: { stopped:"已停止", starting:"啟動中", running:"執行中", degraded:"僅字幕", error:"出錯", nolink:"控制台連線中斷",
+  tw: { topicHint:"例如：電池設計研討會", stopped:"已停止", starting:"啟動中", running:"執行中", degraded:"僅字幕", error:"出錯", nolink:"控制台連線中斷",
         audioout:"音訊編碼器無法使用，字幕仍可使用。點選「重啟」以重試音訊。",
-        sysdefault:"系統預設", rescanned:"裝置已重新掃描", omniignores:"Qwen3-Omni 直接處理語音，講員語言、語言模型與上下文設定均不適用。", omnilang:"聽眾聽到{b}。講道語言由模型自動偵測。", saved:"已儲存", glossarysaved:"詞表已儲存", exampleadded:"範例已插入。請依貴會需要修改後儲存。",
+        sysdefault:"系統預設", rescanned:"裝置已重新掃描", omniignores:"Qwen3-Omni 直接處理語音，輸入語言、語言模型與上下文句數均不適用。", omnilang:"聽眾聽到{b}。輸入語言由模型自動偵測。", saved:"已儲存", glossarysaved:"詞表已儲存", exampleadded:"範例已插入。請按需修改後儲存。",
         copied:"聽眾連結已複製", copyfailed:"複製失敗，請手動選取連結。", cleared:"字幕已清空",
         requestfailed:"操作失敗，請檢查控制台連線。", glossarycount:"{n} 個字元",
         configwarning:"部分已儲存的設定無法讀取。請在啟動前檢查備用設定。儲存變更會取代 config.json。",
-        configsavefailed:"未能儲存設定。請檢查 sermon.log。",
+        configsavefailed:"未能儲存設定。請檢查 translation.log。",
         restarting:"正在重啟。模型載入約需一分鐘。", restartneeded:"需要重啟：剛才更改的設定要重啟後才會生效。",
         micprompt:"請對麥克風講話，音量條應有反應。", micgood:"輸入音量正常。", micstandby:"啟動後檢查輸入", micnone:"未偵測到輸入", micokbrief:"輸入正常", micloud:"輸入過大",
-        micsilent:"未偵測到音訊輸入，請檢查線路與所選裝置。", micclip:"輸入音量過載，請調低音控台的輸出電平。",
-        direction:"講道語言為{a}，聽眾聽到{b}。", samelang:"講道語言與聽眾語言相同，不會進行翻譯。",
-        autolang:"講員語言設為自動偵測。以{b}講道的內容將不會翻譯，聽眾端為靜音。請指定講道所用語言。",
+        micsilent:"未偵測到音訊輸入，請檢查線路與所選裝置。", micclip:"輸入音量過載，請降低輸入音量。",
+        direction:"輸入語言為{a}，聽眾聽到{b}。", samelang:"輸入語言與聽眾語言相同，不會進行翻譯。",
+        autolang:"自動偵測已開啟。說{b}時會跳過翻譯，聽眾將聽不到語音。",
         heard:"聽到", translated:"翻譯",
         female:"女聲", male:"男聲",
         voicehint:"只提供聽眾語言的聲音。更改語言或聲音後會自動重啟。",
         qwen3voice:"Qwen3-TTS 只有一種聲音，無法選擇。" },
-  en: { stopped:"stopped", starting:"starting", running:"running", degraded:"text only", error:"error",
+  en: { topicHint:"e.g. Battery design workshop", stopped:"stopped", starting:"starting", running:"running", degraded:"text only", error:"error",
         audioout:"Audio encoder unavailable. Captions still work. Use Restart to retry audio.",
-        nolink:"console disconnected", sysdefault:"System default", rescanned:"Device list refreshed", omniignores:"Qwen3-Omni processes the audio directly. The spoken language, language model and context settings do not apply.", omnilang:"Listeners hear {b}. The audio model detects the spoken language automatically.", saved:"Saved",
-        glossarysaved:"Glossary saved", exampleadded:"Example inserted. Edit it for your congregation, then save.", restarting:"Restarting. Loading the models takes a minute.",
+        nolink:"console disconnected", sysdefault:"System default", rescanned:"Device list refreshed", omniignores:"Qwen3-Omni processes the audio directly. The spoken language, language model and sentence history settings do not apply.", omnilang:"Listeners hear {b}. The audio model detects the spoken language automatically.", saved:"Saved",
+        glossarysaved:"Glossary saved", exampleadded:"Example inserted. Edit the terms, then save.", restarting:"Restarting. Loading the models takes a minute.",
         copied:"Listener link copied", copyfailed:"Copy failed. Select the link manually.", cleared:"Transcript cleared",
         requestfailed:"Request failed. Check the console connection.", glossarycount:"{n} characters",
         configwarning:"Some saved settings could not be loaded. Review the fallback settings before starting. Saving changes replaces config.json.",
-        configsavefailed:"Settings were not saved. Check sermon.log.",
+        configsavefailed:"Settings were not saved. Check translation.log.",
         restartneeded:"Restart required — the setting you just changed takes effect after restarting.",
         micprompt:"Speak into the microphone. The level meter should respond.", micgood:"Input level is normal.", micstandby:"Check after starting", micnone:"No input detected", micokbrief:"Input looks good", micloud:"Input too loud",
         micsilent:"No audio input detected. Check the cable and the selected device.",
-        micclip:"Input is clipping. Reduce the send level at the mixing desk.",
-        direction:"Preached in {a}; listeners hear {b}.", samelang:"Source and target languages are identical. Nothing will be translated.",
-        autolang:"Source is set to automatic. Anything preached in {b} is left untranslated and listeners hear silence. Select the language of the sermon.",
+        micclip:"Input is clipping. Lower the input level.",
+        direction:"Translating from {a} to {b}.", samelang:"Source and target languages are identical. Nothing will be translated.",
+        autolang:"Auto-detect skips speech already in {b}. Listeners hear silence during those passages.",
         heard:"HEARD", translated:"TRANSLATED",
         female:"female", male:"male",
         voicehint:"Only voices that speak the listeners' language are offered. Changing the language or voice restarts automatically.",
@@ -524,11 +528,10 @@ let busyAction = null;
 let qrUrl = null;            // the URL the QR on screen actually encodes
 const t = (key) => STR[lang][key];
 
-/* Spoken/heard language names, per console language. */
 const PLACEHOLDER = {
-  zh: "# 注释写在 # 后面，不会进模型\n\n翻译以下词汇时请统一用法：\n  fellowship -> 团契\n  Pastor John Smith -> 史约翰牧师\n\n# 圣经书卷名已内置（和合本），无需在此重复。",
-  tw: "# 註解寫在 # 後面，不會進模型\n\n翻譯以下詞彙時請統一用法：\n  fellowship -> 團契\n  Pastor John Smith -> 史約翰牧師\n\n# 聖經書卷名已內建（和合本），無須在此重複。",
-  en: "# notes after a # are never sent to the model\n\nRender these terms consistently:\n  fellowship -> 团契\n  Pastor John Smith -> 史约翰牧师\n\n# the 66 Chinese book names are built in; no need to repeat them here",
+  zh: "# 每行一个术语\n产品路线图 -> product roadmap\n试点项目 -> pilot project",
+  tw: "# 每行一個術語\n產品路線圖 -> product roadmap\n試辦計畫 -> pilot project",
+  en: "# One term per line\nproduct roadmap -> 产品路线图\npilot project -> 试点项目",
 };
 
 const LANGNAME = {
@@ -558,6 +561,7 @@ function labels() {
   document.querySelectorAll("[data-en]").forEach((el) => {
     el.textContent = el.dataset[lang] || el.dataset.en;
   });
+  $("topic").placeholder = t("topicHint");
   $("glossary").placeholder = PLACEHOLDER[lang];
   updateGlossaryCount();
   document.querySelectorAll("#langseg button").forEach((b) => {
@@ -720,6 +724,7 @@ $("loadexample").onclick = () => fetch("/api/glossary/example")
     if (!text) return;
     const box = $("glossary");
     box.value = box.value.trim() ? box.value.replace(/\s*$/, "\n\n") + text : text;
+    updateGlossaryCount();
     box.focus();
     box.setSelectionRange(box.value.length, box.value.length);
     toast("exampleadded");
@@ -786,6 +791,10 @@ $("themebtn").onclick = () => {
   applyTheme();
 };
 
+$("topic").addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && !event.isComposing) event.target.blur();
+});
+
 CFG.forEach((key) => $(key).addEventListener("change", () => {
   const el = $(key);
   let value = el.type === "number" ? Number(el.value) : el.value;
@@ -842,7 +851,7 @@ document.addEventListener("keydown", (event) => {
   }
 });
 
-// Whisper re-transcribes a turn as the preacher keeps going: the same sentence arrives
+// Whisper re-transcribes a turn as the speaker keeps going: the same sentence arrives
 // again with more of it each time, under the same id from the bridge. Revise the line that
 // is already on screen instead of stacking up four versions of one sentence.
 const onScreen = new Map();
@@ -872,7 +881,7 @@ function addLine(line) {
   li.append(tag, body);
   li.lineId = line.id;
   // Under the sentence it translates. A translation is published when the voice reaches it,
-  // by which time the preacher is a line or two further on, so appending it would file it
+  // by which time the speaker is a line or two further on, so appending it would file it
   // under somebody else's words. The bridge names the heard line each one answers.
   let after = line.reply_to === undefined ? null : onScreen.get(line.reply_to)?.parentNode;
   // A turn is often several sentences, each published as its own line, so stack them under

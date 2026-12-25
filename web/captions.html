@@ -33,7 +33,7 @@
   const $ = (id) => document.getElementById(id), cap = $("cap");
   // Held, not looked up: floating moves them into the floating window's own document.
   const src = $("src"), out = $("out");
-  // Remembered per browser, so the projector computer keeps its choice between Sundays.
+  // Remembered per browser, so the projector computer keeps its choice between sessions.
   try { $("showsrc").checked = localStorage.getItem("showsrc") === "1"; } catch {}
   $("showsrc").onchange = () => {
     try { localStorage.setItem("showsrc", $("showsrc").checked ? "1" : ""); } catch {}
@@ -48,12 +48,12 @@
     fit();
   });
   if (window.top !== window) $("bar").hidden = true;
-  // The room hears the preacher live, so captions do not wait for translated audio. A newer
+  // The room hears the speaker live, so captions do not wait for translated audio. A newer
   // translation waits at most 2.5 seconds; pieces of a single translation can get five seconds each.
   const CLEAR_AFTER_MS = 20000;
   let clearTimer;
   // The original is shown with its own translation, not as it is heard: by the time a
-  // translation arrives the preacher is a sentence further on, and reply_to says which
+  // translation arrives the speaker is a sentence further on, and reply_to says which
   // heard line it answers.
   const heard = new Map();
   // One steady size, set by the window: two lines of translation (1.2 line-height each), plus

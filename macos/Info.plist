@@ -9,7 +9,7 @@
 <key>CFBundleShortVersionString</key><string>1.0</string>
 <key>CFBundleVersion</key><string>1</string>
 <key>LSMinimumSystemVersion</key><string>26.2</string>
-<key>NSMicrophoneUsageDescription</key><string>Translate speech from your microphone or sound desk for listeners on your Wi-Fi.</string>
+<key>NSMicrophoneUsageDescription</key><string>Translate speech from your selected microphone or audio interface.</string>
 <key>NSLocalNetworkUsageDescription</key><string>Share translated audio and captions with listeners on the local network.</string>
 <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
 </dict></plist>

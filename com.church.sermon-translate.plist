@@ -21,8 +21,8 @@
     <integer>30</integer>
 
     <key>StandardOutPath</key>
-    <string>__DIR__/sermon.log</string>
+    <string>__DIR__/translation.log</string>
     <key>StandardErrorPath</key>
-    <string>__DIR__/sermon.log</string>
+    <string>__DIR__/translation.log</string>
 </dict>
 </plist>

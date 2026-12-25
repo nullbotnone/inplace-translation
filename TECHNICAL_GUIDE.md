@@ -1,16 +1,16 @@
 # In-place Translation: technical and operations guide
 
-For the short installation and Sunday-morning workflow, start with the
+For the Mac app and first-run setup, start with the
 [README](README.md). This guide keeps the implementation notes, projector captions, tuning
 advice, benchmarks, troubleshooting, unattended operation, model storage, and test details.
 
-One laptop listens to the preacher, translates EN↔ZH locally, and broadcasts the
+One laptop listens to the speaker, translates EN↔ZH locally, and broadcasts the
 translated voice as an MP3 stream with live subtitles. Phones join by scanning a QR code —
-no app, just a browser tab. Nothing leaves the building.
+no app, just a browser tab. Speech processing stays on the Mac.
 
 ```
                    ┌─▶ ffmpeg ─▶ /stream.mp3 ─┐
-mic ─▶ bridge.py ──┼─▶ /subs (subtitles) ─────┴─▶ phones on the church wifi
+mic ─▶ bridge.py ──┼─▶ /subs (subtitles) ─────┴─▶ phones on the local network
        │           └─▶ /admin ──────────────────▶ you, on this Mac only
        │
        └─ spawns: run_pipeline.py (speech-to-speech serve)
@@ -22,7 +22,7 @@ mic ─▶ bridge.py ──┼─▶ /subs (subtitles) ─────┴─▶ 
 
 Both streams come off the same pipeline: the audio deltas become the MP3, the transcripts
 become the subtitles. Listeners can use either — audio on headphones, or text only, which
-also covers deaf members and anyone the TTS voice doesn't work for.
+also covers deaf listeners and anyone the TTS voice doesn't work for.
 
 `speech-to-speech` is a *conversational* agent: VAD cuts the speech into turns, the LLM
 "replies", TTS speaks the reply. We keep all of that and only change the system prompt so
@@ -43,17 +43,17 @@ Apple Silicon only. Everything runs through MLX; there is no CUDA path here.
 |---|---|
 | Minimum | M1/M2 with **16 GB** unified memory — Whisper + Qwen3-4B + Kokoro is the default stack; its models download at ~4 GB, plus runtime caches |
 | Comfortable | M2 Pro / M4 with **24–32 GB**, which buys you the 8 B translator |
-| Book names right | **64 GB+**, which buys the 35 B translator — the only one that gets 约翰二书 right — and the optional omni engine |
+| Larger models | **64 GB+** for the 35 B translator or the optional Omni engine |
 | Disk | ~6 GB: 4 GB of models plus a 1.8 GB virtualenv. The 35 B translator adds 37.7 GB, and the omni engine another 38.8 GB |
 
-Plug the laptop in and run it from the wall. A 40-minute sermon is 40 minutes of sustained
-MLX inference; on battery the Mac throttles and the translation falls behind.
-
-**Feed it line audio, not the built-in mic.** A USB interface taken off the sound desk's
-aux/monitor out beats every model upgrade on this page. Room mics pick up the congregation,
-the HVAC, and the PA's own output, and Whisper transcribes all of it.
+Use power for sustained sessions. A nearby microphone works well for an individual
+speaker. In a larger venue, use a close microphone or a USB interface connected
+to a mixer to reduce background chatter, ventilation noise, and feedback.
 
 ## Setup
+
+The [Mac app](macos/README.md) includes its runtimes. The following steps are for
+running from source.
 
 ```bash
 brew install ffmpeg python@3.12
@@ -109,7 +109,7 @@ version at startup so it cannot bite you twice.
 **One pipeline at a time.** The bridge starts `run_pipeline.py` only if nothing is already
 listening on port 8765, and otherwise attaches to what is there — which is what lets you
 restart the bridge without waiting for the models to load again. The cost is that a stray
-pipeline from another window is the one your sermon goes through, whatever it was configured
+pipeline from another window is the one your audio goes through, whatever it was configured
 for. If that copy exits, the bridge now says `[error] the pipeline closed the connection`
 rather than sitting there claiming to translate.
 
@@ -151,12 +151,12 @@ The console is where everything gets configured, so you should rarely need this 
 It reads 简 / 繁 / EN and has a day/night toggle in the corner, both remembered between
 sessions:
 
-- **Sermon languages** — what the preacher speaks, and what listeners hear. These are not the
-  简/繁/EN switcher in the corner, which only changes the console's own wording. The spoken
-  language sets what the recogniser listens for and needs a restart; the listeners' language
-  only rewrites the prompt, so it takes effect on the next sentence. Pick **Detect
-  automatically** only if the preacher genuinely switches mid-sermon — naming the language
-  outright gets better recognition on names and short phrases. Detection is limited to these
+- **Languages** sets the spoken language and the translation language. The 简/繁/EN
+  switcher changes only the console's wording. Changing the spoken language requires
+  restarting the recogniser. The target language and its voice restart together
+  automatically. Select **Auto-detect English or Chinese** when the speaker switches
+  languages. A fixed language works better for names and short phrases.
+  Detection is limited to these
   two languages, so Mandarin that the recogniser would otherwise have called Japanese still
   comes through as Chinese. The recogniser can turn a cough or the PA's hum into a long
   repetition ("wires, wires, wires, ...") or a known short noise transcription ("你 erst",
@@ -164,14 +164,14 @@ sessions:
   of noise`. A dictionary miss alone no longer drops a turn, so short names and mixed-language
   phrases can reach the captions.
   There is no 简体/繁體 choice, because listeners are hearing audio and the distinction only
-  exists in writing. It shows up in the subtitles, so a congregation that reads Traditional
-  asks for it in the glossary: *Write all Chinese in Traditional characters (繁體).*
+  exists in writing. It shows up in the subtitles, so request Traditional characters
+  in the glossary with *Write all Chinese in Traditional characters (繁體).*
 - **Microphone** — pick the input from a list, and watch the level meter while someone talks
   into it. This is the failure everyone hits, and the meter turns it into a five-second check
   instead of a mystery. Switching device takes effect immediately. The list is read when the
   page loads, so **Rescan devices** is there for a headset paired after that. Mics are
   remembered by name, and one that is absent falls back to the system default rather than
-  failing — and if a mic disappears mid-sermon the bridge notices within a few seconds and
+  failing — and if a mic disappears mid-session the bridge notices within a few seconds and
   reopens it, rather than sitting there translating silence.
 - **Listeners** — the QR code to hold up or print, and a count of how many phones are actually
   connected right now.
@@ -184,14 +184,14 @@ sessions:
   timing. Within the audible sentence, Chinese is revealed by character and English by
   approximate syllable timing; exact phoneme timestamps are not available from the voices.
   Choosing the omni engine greys out the three settings it does not use — the spoken language,
-  the language model and the context — rather than leaving them there to be set pointlessly.
+  the language model and the sentence history. The optional topic works with both engines.
 - **Glossary** — edit it in the browser. Saved changes apply to the very next sentence, no
   restart, because the prompt is rebuilt per session update.
 - **Live transcript** — what was heard and what was said, as it happens.
 
 If FFmpeg exits, the console shows **Text only** while translation continues. Listeners can
 read captions without waiting for audio. Press **Restart** to retry FFmpeg and restart the
-translation pipeline. If audio is still unavailable, check `sermon.log` for the encoder error.
+translation pipeline. If audio is still unavailable, check `translation.log` for the encoder error.
 Once audio is back, listeners who see **Try audio again** can use it without reloading the page.
 
 Open the operator console on the same Mac using the local HTTP address shown at startup.
@@ -208,7 +208,7 @@ so the new pipeline receives the new credential.
 
 ### Measuring caption latency
 
-Set `SERMON_LATENCY_TRACE=1` on launch to add `latency` JSON records to `sermon.log`. They contain
+Set `SERMON_LATENCY_TRACE=1` on launch to add `latency` JSON records to `translation.log`. They contain
 monotonic nanoseconds, stage names, and opaque turn, source, and response IDs, not transcripts.
 This does not suppress existing transcript logging. Join steps by turn and revision through
 Whisper and Qwen, then by response key through synthesis, lead release and the encoder. The
@@ -235,7 +235,7 @@ Every early caption still beat its own serial transcript by at least 67 ms in th
 
 Across both replays, caption p50/p95 went from 814/1,267 ms to 639/791 ms. All 83 final English
 transcripts matched. No voice setting changed; PCM timing variation is not a measured playback
-improvement. These loopback replays do not establish church acoustics, Wi-Fi, long uninterrupted
+improvement. These loopback replays do not establish room acoustics, Wi-Fi, long uninterrupted
 speech, or iPhone and Android playback.
 
 ### Captions over the slides
@@ -281,7 +281,7 @@ browser's, not this page's. Firefox and Safari do not support it.
 Settings are stored in `config.json` next to the script. You can edit that file instead if you
 prefer. If it cannot be read as a JSON object, the console starts with defaults. When only
 individual settings are invalid, the console keeps the valid values and uses defaults for the
-rest. The console warns you to review the settings before starting, and `sermon.log` gives the
+rest. The console warns you to review the settings before starting, and `translation.log` gives the
 reason or names the affected settings. Startup leaves the original file untouched. If you want
 to keep it after saving a setting in the console, make a copy first: saving replaces the file
 with a complete, validated version.
@@ -303,67 +303,54 @@ Silicon. An existing agent uses the same `start.sh` on its next start; you do no
 need to reinstall its plist for this fallback.
 
 ```bash
-tail -f sermon.log                                               # what it's doing
+tail -f translation.log                                               # what it's doing
 launchctl kickstart -k gui/$(id -u)/com.church.sermon-translate  # restart it
 launchctl bootout gui/$(id -u)/com.church.sermon-translate       # stop it for good
 ```
 
-Four things to get right on a Mac that nobody logs into on Sunday morning:
+Four things to get right on a Mac that nobody logs into before an event:
 
 - **Run `./start.sh` by hand once first** and grant the microphone prompt. Under launchd the
-  prompt is easy to miss, and a denied mic looks exactly like silence in the sanctuary.
+  prompt is easy to miss, and a denied mic looks exactly like silence in the room.
 - **Turn on automatic login** (System Settings → Users & Groups). A LaunchAgent starts at
   login, so a Mac sitting at the login screen is running nothing.
 - **Stop it sleeping** (System Settings → Lock Screen → never; Displays → prevent sleep when
   the display is off). `caffeinate -i` covers idle sleep, not a scheduled or lid-close sleep.
-- **It stays loaded between services.** `KeepAlive` keeps the models in memory all week so
-  Sunday needs no warm-up. If that Mac has other jobs, drop `KeepAlive` and `RunAtLoad` and start it
+- **It stays loaded between sessions.** `KeepAlive` keeps the models in memory all week so
+  the event needs no warm-up. If that Mac has other jobs, drop `KeepAlive` and `RunAtLoad` and start it
   with `launchctl kickstart` instead.
 
 ## Tuning that actually matters
 
 All of this lives in the console; the notes below are why each one is there.
 
-- **Engine** — *Recognise → translate → speak* is the one to run on a Sunday. *Audio straight
-  into the model* is experimental: one model hears the sermon and writes the Chinese, with no
-  transcription step in between, which is worth about a quarter of a second a sentence and one
-  less model in memory. It needs a 64 GB+ Mac and the second environment from **Setup**;
-  `experiments/README.md` has the measurements and what had to be worked around to get a
-  conversational model to translate instead of answering.
-- **`glossary.txt`** — your ministry names and your elders' names. The single biggest quality
-  win available to you. On the cascade the 66 Chinese book names (和合本) are built into the
-  prompt, so only name a translation here if your church quotes a different one. The omni
-  engine has no such list — it does not need one, and including it made the model read the
-  list out loud instead of translating.
-  `cp web/glossary.example.txt glossary.txt`, or just paste into the console. It is gitignored,
-  since it ends up full of real people's names. Keep it short — it is re-read on every
-  utterance, so a long one costs latency on every sentence of the sermon.
-- **One direction at a time.** The console translates the sermon into one language. If you
-  need English→Chinese and Chinese→English simultaneously, run a second copy of the repo on
-  another port with the directions reversed, and hand out two QR codes.
-- **Language model** — cascade only; the omni engine brings its own. 4B is the floor for
-  sermon register, 8B is visibly better on a 24 GB+ Mac, and on 64 GB+ the Qwen3.6 35B-A3B is
-  the one to pick. It is a mixture of experts with ~3B active, so it costs 0.5 s a sentence
-  against the 8B's 0.3 s rather than anything like its size. Watch for backlog warnings after
-  a change either way.
-
-  Bible book names are what separates them. The small models calque the English ordinal —
-  "Second John" becomes 第二封约翰书 instead of 约翰二书, and 4B renders a bare "John" as
-  约翰书 rather than 约翰福音. Scored on 72 spoken book references, greedy: 8B 58/72, 35B
-  68/72, and all four of the 35B's misses are it correctly naming the prophet rather than the
-  book. No prompt wording fixed the 8B — the variants that helped the numbered books broke
-  plain "John". The omni engine gets them right on its own, 6 of 7 including the numbered
-  ones, which is why it carries no book list.
+- **Engine** defaults to Whisper, a translator, and a voice engine. The experimental
+  Omni engine translates directly from audio. It needs a 64 GB+ Mac and, for source
+  installations, the second environment described above. See
+  [the measurements](experiments/README.md).
+- **Topic** gives both engines a short description of the subject. Clear the field for
+  general translation. The console saves up to 160 characters in `config.json` when
+  you press Return or leave the field. Changes apply to the next utterance.
+- **Glossary** supplies preferred names and terms. Paste the terms you need into the
+  console and save. A line starting with `#` is a private note. Each utterance includes
+  the other lines, so long lists slow translation and can distract the audio model.
+  The [general example](web/glossary.example.txt) and [optional list of Bible book names](examples/bible-books.txt)
+  are starting points. The app uses no specialized vocabulary by default.
+- **Direction** is fixed for all listeners. Automatic recognition can identify speech in
+  either language. The cascade skips passages already in the target language.
+- **Language model** applies to the cascade. Start with Qwen3 4B. Try 8B with 24 GB
+  of memory or Qwen3.6 35B-A3B with 64 GB if you need more accurate terminology.
+  Check for backlog warnings after switching models.
 - **Context** — cascade only. 2 sentences keeps pronouns and topic consistent without letting
-  an hour of sermon fill the context window. Drop to 0 if the model starts chatting back. The
+  an hour of speech fill the context window. Drop to 0 if the model starts chatting back. The
   omni engine always runs at 0: given previous turns it starts answering the conversation
   rather than translating it.
-- **Pause before translating** — if the preacher pauses mid-sentence and gets chopped, raise it
+- **Pause before translating** — if the speaker pauses mid-sentence and gets chopped, raise it
   to around 300 ms so clauses stay together.
 - **Voice engine** — Kokoro is the default: eight Mandarin voices, twenty American English
-  ones, and it keeps up with the preacher as long as the translator leaves it room. Piper is
+  ones, and it keeps up with the speaker as long as the translator leaves it room. Piper is
   the one to switch to when it does not. Piper runs on the CPU, so unlike the other two it
-  never waits for the translator to let go — and during a sermon the translator often has it.
+  never waits for the translator to let go — and during translation the translator often has it.
   One sentence of English, on this Mac:
 
   | | Piper | Kokoro |
@@ -388,26 +375,26 @@ All of this lives in the console; the notes below are why each one is there.
   listeners hear, because a voice comes with the phonemiser for its own language and an
   American voice handed Chinese text reads it as the words "Chinese letter", once per
   character. Changing what listeners hear therefore changes the voice too, and needs a
-  restart — the prompt can change mid-service, a loaded voice cannot.
+  restart — the prompt can change mid-session, a loaded voice cannot.
 - **Voice buffer** — an MLX voice and the translator take turns on the one GPU, so the voice
   arrives in gusts. The bridge buffers this much of it before playing, which is heard as
   delay rather than as stuttering. It is also pure delay on every turn, so the default is
-  400 ms, which is a floor rather than an estimate: a service that never needs more never
+  400 ms, which is a floor rather than an estimate: a session that never needs more never
   pays for it, and one that does is given it. Raise it if the audio chops, lower it if the
-  voice lags behind the preacher; tune it by ear.
+  voice lags behind the speaker; tune it by ear.
   You do not have to catch it by ear, and you do not have to fix it by hand. A turn is
   several sentences, and the translator writes each one only as the one before it is being
   spoken; when it takes longer than the buffer holds, the voice runs out in the middle of the
   utterance. The bridge notices, says `!! the voice ran out mid-sentence; buffering 650 ms`,
   and keeps the extra buffer until a run of turns shows it is no longer needed. Your setting
   is the floor it starts from, so lowering it stays worth doing — it just cannot cost you a
-  stuttering voice for the rest of the service.
+  stuttering voice for the rest of the session.
 
   Listeners' phones add a delay of their own — a browser buffers a second or two while it
   joins the stream. The listener page keeps at least 1.25 s of that audio as protection
   against uneven wifi, and only speeds up when it has more than that to spare — 6% fast, or
   10% when it is more than two seconds clear of the reserve. If playback ever does run dry,
-  the reserve grows by half a second (up to 3 s) for the rest of the service.
+  the reserve grows by half a second (up to 3 s) for the rest of the session.
   Below half a second it plays 3% slower to bridge a short delivery gap without stopping in
   the middle of a sentence. Subtitle reveal follows the audio clock, so the cushion does not
   put the words ahead of the voice.
@@ -421,16 +408,16 @@ All of this lives in the console; the notes below are why each one is there.
   encoder and the socket take to hand those bytes to a listener. Nothing queued means nothing
   to wait for, so the first sentence after a pause is not held back at all.
 
-  What the preacher said is not held at all — nothing is reading it out, and it is the first
+  What the speaker said is not held at all — nothing is reading it out, and it is the first
   sign on screen that the room is being heard. Only the translation waits for its voice, and
-  by the time it arrives the preacher is a sentence or two further on. Each line therefore
+  by the time it arrives the speaker is a sentence or two further on. Each line therefore
   carries the heard line it translates, and the page files it directly under that line rather
   than at the bottom: the pair stays together, and the newest heard sentence keeps the three
   dots until its own translation lands. A turn spoken as several sentences stacks them under
   it in the order they were said.
 
   A heard line also grows. Whisper does not transcribe a turn once: it transcribes what it
-  has so far, then the whole thing again as the preacher keeps going, correcting earlier
+  has so far, then the whole thing again as the speaker keeps going, correcting earlier
   words on the way. Each pass arrives as a finished transcription of its own, so a single
   sentence would fill the transcript four times over. For Chinese-to-English cascade
   captions, each input item keeps its own heard-line ID so its translation cannot attach to
@@ -440,8 +427,8 @@ All of this lives in the console; the notes below are why each one is there.
   voice to reach it, which on a phone with a full buffer is a few seconds of a screen that
   would otherwise look like it had stopped working. They show whenever the newest line is one
   that was heard, so a sentence the translator answers with nothing — what it is told to do
-  when the preacher is already speaking the listeners' language — cannot leave them spinning
-  for the rest of the service.
+  when the speaker is already speaking the listeners' language — cannot leave them spinning
+  for the rest of the session.
 
   The phone holds each line until playback reaches the point where that line is audible.
   This is not inferred from packet arrival: the MP3 handler records the global CBR stream
@@ -465,19 +452,19 @@ All of this lives in the console; the notes below are why each one is there.
 ## What this is not
 
 - **It lags about a second, plus the phone.** Turn-based: nothing is translated until the
-  preacher pauses, then recognition, translation, the voice, and the voice buffer all stack
-  up. Measured on a recorded sermon from last speech to the first audio leaving the pipeline:
+  speaker pauses, then recognition, translation, the voice, and the voice buffer all stack
+  up. Measured on a recorded talk from last speech to the first audio leaving the pipeline:
   about 1 s on the cascade, 0.4–0.7 s on omni. The phone's own MP3 buffer adds more on top and
-  is not included in those numbers. Fine for preaching, useless for back-and-forth Q&A. Tell
+  is not included in those numbers. Allow extra time for questions and answers. Tell
   listeners to use headphones and not to expect lip-sync.
 - **Word-level subtitle timing is approximate.** Sentence onset is tied to audible PCM and
   the phone's exact MP3 stream origin. Inside the sentence, Chinese is spread by character
   and English by approximate syllable. Those are not phoneme timestamps, so an individual
   word may still appear slightly early or late. With audio off, each subtitle is shown in
   full as soon as it arrives.
-- **A preacher who never pauses will drift.** Nothing is translated until a pause, so a run of
+- **A speaker who never pauses will drift.** Nothing is translated until a pause, so a run of
   speech with no gaps in it is held whole: measured on 18 s of continuous speech, the first
-  translated word reached the listener at 20 s. Normal preaching pauses between sentences and
+  translated word reached the listener at 20 s. Normal speech pauses between sentences and
   costs about a second; this is the tail, not the common case.
 
   The pipeline's `--max_speech_ms` looks like the fix and is not. It does split a long run, but
@@ -485,13 +472,11 @@ All of this lives in the console; the notes below are why each one is there.
   stale: on that same 18 s sample it produced 1.9 s of audio for 20 s of speech — one sentence
   out of six. Leave it at its default. Past 20 s of backlog `bridge.py` drops audio and resyncs
   to live, so a listener hears a gap rather than an ever-growing delay.
-- **It will mistranslate.** Local models get theology wrong in interesting ways, the small
-  ones spectacularly so. The 35B is the most reliable of the translators and is still a local
-  model. Treat it as a hearing aid for visitors, not as the sermon of record.
-- **The omni engine has never run a live service.** Everything claimed for it here was
-  measured against recorded audio. Each time it met something new it failed in a way nobody
-  would have predicted — holding a conversation, reading the Bible book list out loud, opening
-  every sentence with the word "assistant". Keep the cascade a click away.
+- **Accuracy varies.** Check names, quantities, and specialized terminology before
+  quoting the transcript. Review glossary entries when switching subjects.
+- **Omni is experimental.** Recorded tests have exposed problems such as answering
+  a question, repeating a long glossary, and adding a role label. Keep the default
+  cascade available as a fallback.
 
 ## Where the models live
 
@@ -554,4 +539,4 @@ python3 tests/check_pages.py   # every label in 简/繁/EN, both themes complete
 
 The lifecycle check uses a loopback console and stand-ins for model readiness, the
 WebSocket, and the microphone. To check actual translation, start the pipeline and read
-`sermon.log`, where every transcript and its translation is printed as it happens.
+`translation.log`, where every transcript and its translation is printed as it happens.

@@ -4,7 +4,7 @@
 Same arguments as the `speech-to-speech` command; bridge.py starts it through here instead.
 
 Kokoro's handler chooses its language -- and with it, its voice -- from the language the
-*microphone* heard, not the one it is speaking. A sermon preached in English hands it "en",
+*microphone* heard, not the one it is speaking. Speech in English hands it "en",
 so it loads the British phonemiser, and the Chinese translation comes back out as the
 English words "Chinese letter", once per character, because English G2P has no phonemes for
 神. --kokoro_lang_code cannot prevent it: the handler overwrites it on the first utterance.
@@ -21,7 +21,7 @@ reconfigure when it is wrong about Japanese -- Japanese is not on the ballot.
 Third patch, for what Whisper hears in a room that is not talking: handed a cough, an organ
 chord or the PA's hum, it does not return nothing -- it loops one word for the length of the
 clip ("wires, wires, wires, wires, ..."), and that gets translated and spoken over the
-sermon. Whisper's own tell for this is how well the text compresses, and the pipeline throws
+speaker. Whisper's own tell for this is how well the text compresses, and the pipeline throws
 the transcription away before the translator ever sees it.
 
 Fourth patch, for captions that lag or never come: bridge.py turns reopening off with
@@ -29,7 +29,7 @@ Fourth patch, for captions that lag or never come: bridge.py turns reopening off
 one starts at or before the last one's end, the gap measures 0 ms, and 0 <= 0 reopens anyway.
 Every reopen cancels the translation being written and starts over on the longer sentence: on
 13 Dec, 20 of 42 sentences were thrown away like that, and a caption came only once the
-preacher paused longer than the translator took. A window of 0 now means never.
+speaker paused longer than the translator took. A window of 0 now means never.
 
 Piper is added here as a third voice, the same way: the registry, the parser's choices and
 the handler module all live in this repo rather than in the installed package, so nothing
@@ -54,7 +54,7 @@ from mlx_audio.stt.models.whisper import whisper as mlx_whisper
 kokoro_handler.WHISPER_LANGUAGE_TO_KOKORO_LANG.clear()
 
 # The handler receives the *input* language with every TTS chunk. On an English output from a
-# Chinese sermon that is "zh", which is a fact about the microphone and not about the text now
+# Chinese talk that is "zh", which is a fact about the microphone and not about the text now
 # being synthesised. It also accepts an OpenAI-style response voice, which is unrelated to the
 # Kokoro voice selected in the console. Both can replace the configured American phonemiser and
 # voice after startup. Keep the loaded target-language pair authoritative at the final point
@@ -105,7 +105,7 @@ mlx_whisper.Model._detect_language = _detect_language
 
 # How much better than its own bytes a transcription has to compress before it is a loop
 # rather than a sentence. Whisper's own number, used inside its decoder for the same
-# judgement. Measured on sermon lines: English prose 1.1, a Chinese verse 1.1, "Amen, amen,
+# judgement. Measured on recorded speech: English prose 1.1, a Chinese verse 1.1, "Amen, amen,
 # amen" 1.0 -- and 5.4 for the wires, 7.8 for a 谢谢观看 loop. Nothing real comes close.
 LOOP_RATIO = 2.4
 

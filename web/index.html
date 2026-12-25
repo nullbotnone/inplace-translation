@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#071013">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<title>Sermon Translation / 讲道翻译</title>
+<title>In-place Translation / 实时翻译</title>
 <style>
   :root{color-scheme:dark;--bg:#071013;--surface:#0b181b;--surface-2:#112326;--ink:#f5efe2;
     --dim:#a9aea4;--line:#e0d2ae24;--accent:#9fb8d4;--accent-2:#d7bd82;--ok:#91b9a8;
@@ -80,12 +80,12 @@
 <body>
 <header><div class="shell topbar">
   <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#071013"/><path d="M6 10a4 4 0 0 1 4-4h12a4 4 0 0 1 4 4v7a4 4 0 0 1-4 4h-8l-5 5v-5h-1a2 2 0 0 1-2-2z" fill="#f1eadb"/><rect x="10" y="10" width="12" height="2.6" rx="1.3" fill="#071013"/><rect x="10" y="14.8" width="7.5" height="2.6" rx="1.3" fill="#8fa7c2"/></svg>
-  <div class="brand"><strong>Sermon Translation · 讲道翻译</strong><span>Live interpretation · 现场翻译</span></div>
+  <div class="brand"><strong>Live Translation · 实时翻译</strong><span>Audio & captions · 语音与字幕</span></div>
   <span class="connection" id="connection" data-state="connecting" role="status" aria-live="polite"><i aria-hidden="true"></i><span id="connectionText">Connecting · 连接中</span></span>
 </div></header>
 <main class="shell"><ol id="log" role="log" aria-live="polite" aria-relevant="additions">
   <li class="empty"><div class="empty-inner"><span class="listening-mark" aria-hidden="true">◌</span>
-    <strong>Waiting for the sermon · 等待讲道</strong><p>Live subtitles will appear here automatically.<br>现场字幕会自动显示在这里。</p>
+    <strong>Waiting for speech · 等待发言</strong><p>Live subtitles will appear here automatically.<br>现场字幕会自动显示在这里。</p>
   </div></li>
 </ol></main>
 <footer><div class="shell controls">
@@ -146,7 +146,7 @@
     audio.playbackRate = 1;                 // never keep draining the reserve during trouble
     const now = Date.now();
     // waiting and stalled often describe the same outage. Count it once, then keep the
-    // larger cushion for the rest of the service so the next short Wi-Fi gap is inaudible.
+    // larger cushion for the rest of the session so the next short Wi-Fi gap is inaudible.
     if (playbackStarted && now - lastBufferTrouble > 5000) {
       reserveS = Math.min(MAX_RESERVE_S, reserveS + RESERVE_STEP_S);
       lastBufferTrouble = now;
@@ -174,7 +174,7 @@
       playback("error", "Try audio again · 重试音频", "Audio is unavailable · 暂时无法播放语音"); }); }, 1000);
   }));
   // The stream never stops -- silence goes out between sentences -- so whatever a phone
-  // buffered while it was joining, it stays that far behind for the rest of the service, and
+  // buffered while it was joining, it stays that far behind for the rest of the session, and
   // every rebuffer adds more. Nothing drains it on its own, so measure the audio held ahead
   // of the playhead and catch up gently -- but retain enough as a jitter buffer for uneven
   // Wi-Fi. The old 0.4 s floor made a short network gap audible in the middle of a sentence.
@@ -182,7 +182,7 @@
   // How far the playhead is behind the newest audio this phone holds. A reconnect leaves the
   // old buffered range behind and starts a new one, so the range being played is the one to
   // measure against -- the last range can be an abandoned one, and a gap of minutes read off
-  // it would mistime every subtitle for the rest of the service.
+  // it would mistime every subtitle for the rest of the session.
   const bufferedRange = () => {
     const held = audio.buffered;
     if (!held || !held.length) return null;
@@ -225,7 +225,7 @@
     if (/^[\u3400-\u9fff]$/.test(piece)) return 1;
     if (/^\d+$/.test(piece)) return piece.length;
     if (!/^[A-Za-z]/.test(piece)) return 0;       // punctuation is not a spoken word
-    // Syllables follow spoken time better than character count: "church" should not take
+    // Syllables follow spoken time better than character count: "screen" should not take
     // six times as long as "a". The small length term keeps dense one-syllable words honest.
     const bare = piece.toLowerCase().replace(/(?:[^aeiou]e|es|ed)$/, "");
     const syllables = (bare.match(/[aeiouy]+/g) || []).length;
@@ -283,8 +283,8 @@
   waitingLine.appendChild(waitingLabel);
   // Shown while the newest line on screen is one that was heard, which is the whole of the
   // question the dots answer. Counting what is outstanding instead would leave them spinning
-  // for the rest of the service after one utterance the translator answered with nothing --
-  // which is what it is told to do when the preacher is already speaking the listeners'
+  // for the rest of the session after one utterance the translator answered with nothing --
+  // which is what it is told to do when the speaker is already speaking the listeners'
   // language.
   let awaiting = false;
   const showWaiting = () => {
@@ -312,7 +312,7 @@
     if (spoken) revealOver(body, text, secs, voiceAt); else body.textContent = text;
     item.append(meta, body);
     // Under the sentence it translates, not at the bottom. A translation is held back until
-    // the voice reaches it, and by then the preacher is a line or two further on, so
+    // the voice reaches it, and by then the speaker is a line or two further on, so
     // appending it would file it under somebody else's words. The bridge says which heard
     // line it answers; a line already scrolled off the end has nothing to sit under.
     let after = reply_to === undefined ? null : onScreen.get(reply_to)?.parentNode;
@@ -321,7 +321,7 @@
     while (after?.nextSibling?.dataset.kind === "out") after = after.nextSibling;
     if (after) log.insertBefore(item, after.nextSibling); else log.appendChild(item);
     if (id !== undefined) onScreen.set(id, body);
-    waitingLine.remove();             // the cap counts lines of sermon, not the dots
+    waitingLine.remove();             // the cap counts spoken lines, not the dots
     while (log.children.length > 40) { onScreen.delete(log.firstChild.lineId); log.firstChild.remove(); }
     // The dots go under the newest line whenever that line is one that was heard: its
     // translation is the one still to come. Since a translation files itself under its own

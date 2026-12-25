@@ -8,7 +8,7 @@ Measured on this Mac, one sentence of English:
     GPU idle   Piper 0.049 s   Kokoro 0.077 s
     GPU busy   Piper 0.051 s   Kokoro 0.553 s
 
-Idle they are the same speed. Busy is what a sermon actually is.
+Idle they are the same speed. Busy is what a live talk actually is.
 
 A voice is one ~60 MB onnx file plus its config, downloaded on first use into
 ~/.cache/piper-voices, and it speaks one language: the name says which.
@@ -35,7 +35,7 @@ logger = logging.getLogger(__name__)
 VOICES_DIR = Path.home() / ".cache/piper-voices"
 RATE = 16000                      # what the pipeline passes around; many Piper voices are 22050
 # Piper puts silence either side of every sentence -- measured at 45 ms before and 180 ms
-# after, on three Chinese sentences. Played back to back that is dead air the preacher is
+# after, on three Chinese sentences. Played back to back that is dead air the speaker is
 # talking over, and it stretches the sentence the subtitle is timed against: the bridge times
 # a line by the length of its audio, silence included, so the words trail the voice. Trim it,
 # leaving enough that sentences do not run into each other.
@@ -82,7 +82,7 @@ class PiperTTSHandler(BaseHandler[TTSIn, TTSOut]):
         model_path = directory / f"{voice}.onnx"
         config_path = directory / f"{voice}.onnx.json"
         # Piper needs both files. Checking only the model hides a half-finished download until
-        # PiperVoice.load fails with an opaque missing-config error on the first sermon.
+        # PiperVoice.load fails with an opaque missing-config error on the first session.
         if not model_path.is_file() or not config_path.is_file():
             logger.info("Downloading Piper voice %s into %s", voice, directory)
             try:
@@ -105,7 +105,7 @@ class PiperTTSHandler(BaseHandler[TTSIn, TTSOut]):
     def warmup(self) -> None:
         """Through _speak, not the model: the first sentence otherwise pays for the scipy
         import and the first inference both -- 0.4 s against 0.06 s for every one after it --
-        and the first sentence is the preacher's opening line."""
+        and the first sentence is the speaker's opening line."""
         for _ in self._speak("Hello"):
             pass
 
@@ -131,13 +131,13 @@ class PiperTTSHandler(BaseHandler[TTSIn, TTSOut]):
             speculative_turns.commit(tts_input.turn_id, tts_input.turn_revision)
 
         # The voice is a loaded model, one language each, chosen in the console before the
-        # pipeline started. Nothing mid-sermon can change it, so language_code is not read.
+        # pipeline started. Nothing mid-session can change it, so language_code is not read.
         yield from self._speak(tts_input.text)
 
     @staticmethod
     def _trim(audio: np.ndarray, rate: int) -> np.ndarray:
         """Silence off both ends, a little of it left. Audio with no speech in it is left
-        alone: a whisper the threshold cannot see is still the sermon."""
+        alone: a whisper the threshold cannot see is still the speech."""
         loud = np.abs(audio) > SILENCE
         if not loud.any():
             return audio

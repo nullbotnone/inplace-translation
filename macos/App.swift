@@ -13,7 +13,7 @@ final class TranslationApp: NSObject, NSApplicationDelegate, NSWindowDelegate, W
     private let message = NSTextField(wrappingLabelWithString: "")
     private let dataDirectory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("In-place Translation", isDirectory: true)
-    private var logURL: URL { dataDirectory.appendingPathComponent("sermon.log") }
+    private var logURL: URL { dataDirectory.appendingPathComponent("translation.log") }
     private var captionWindow: NSWindow?
     private var service: Process?
     private var readyTimer: Timer?
@@ -133,7 +133,7 @@ final class TranslationApp: NSObject, NSApplicationDelegate, NSWindowDelegate, W
         if !noStart {
             switch AVCaptureDevice.authorizationStatus(for: .audio) {
             case .notDetermined:
-                status("Allow microphone access to translate the sound desk input.")
+                status("Allow microphone access to translate speech from the selected input.")
                 AVCaptureDevice.requestAccess(for: .audio) { _ in
                     DispatchQueue.main.async { self.start() }
                 }
@@ -241,7 +241,7 @@ final class TranslationApp: NSObject, NSApplicationDelegate, NSWindowDelegate, W
         } else {
             captionWindow?.close()
             console.loadHTMLString("", baseURL: nil)
-            status("The translation service stopped (exit \(process.terminationStatus)). Check sermon.log for the cause. If another translator is running, close it before retrying.", recover: true)
+            status("The translation service stopped (exit \(process.terminationStatus)). Check translation.log for the cause. If another translator is running, close it before retrying.", recover: true)
         }
     }
 

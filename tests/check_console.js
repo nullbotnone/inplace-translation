@@ -128,7 +128,7 @@ try {
 // a status event exactly as bridge.py's Pipeline.status() builds it
 const status = {
   state: "running", detail: "translating",
-  config: { device: null, source: "en", target: "zh",
+  config: { device: null, source: "en", target: "zh", topic: "Design review",
             model: "mlx-community/Qwen3-4B-Instruct-2507-4bit", stt: "mlx-audio-whisper",
             tts: "qwen3", voice: "zf_xiaoxiao", chat_size: 2, min_silence_ms: 64,
             lead_ms: 1500, engine: "cascade" },
@@ -155,6 +155,15 @@ for (let i = 0; i < 200; i++) {
 if (byId.log.children.length > 40) {
   errors.push(`transcript grew to ${byId.log.children.length} lines; it never trims`);
 }
+
+// Only a saved topic belongs in the next session. A live repaint must leave edits alone.
+if (byId.topic.value !== "Design review" || !byId.topic.placeholder)
+  errors.push("the session topic or its placeholder was missing");
+sandbox.document.activeElement = byId.topic;
+byId.topic.value = "Draft topic";
+listeners.status({ data: JSON.stringify(status) });
+if (byId.topic.value !== "Draft topic") errors.push("a status update overwrote the topic");
+sandbox.document.activeElement = null;
 
 // a repaint must not overwrite the glossary the operator is part-way through editing
 byId.glossary.value = "half-typed edit";

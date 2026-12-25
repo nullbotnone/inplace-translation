@@ -1,46 +1,11 @@
-# Lines starting with # are notes to yourself. They are stripped before the model sees
-# anything, so you can annotate freely.
-#
-# Everything else is appended to the translator's prompt on EVERY utterance, so it costs
-# latency on every sentence of the sermon. Keep it to the terms your congregation would
-# notice getting wrong. Thirty lines is plenty; two hundred will slow the translation
-# down measurably.
-#
-# Replace the placeholder names below with your own, and delete anything you don't need.
+# Add a preferred translation for each name, term, or abbreviation.
+# Keep only the entries relevant to this session. Reverse the pairs for Chinese to English.
+# To request Traditional Chinese captions, uncomment the following line.
+# Write Chinese in Traditional characters (繁體).
 
-House style for this congregation:
-
-# Subtitles follow whatever you ask for here. Uncomment the next line if your congregation
-# reads Traditional characters — it makes no difference to the spoken translation.
-# Write all Chinese in Traditional characters (繁體), not Simplified.
-
-# The 66 Chinese book names (和合本) are built in, and chapter and verse already come across
-# in digits, so there is nothing to add here unless your church uses a different translation:
-# name it on the next line and delete this note.
-# Use 新译本 book names rather than 和合本.
-
-# Terms a small model reliably gets wrong. Yours will differ by denomination —
-# 洗礼 vs 浸礼 is the usual one to check.
-Render these terms consistently:
-  fellowship -> 团契 (never 友谊)
-  small group / cell group -> 小组
-  Sunday service -> 主日崇拜
-  worship -> 敬拜
-  communion / the Lord's Supper -> 圣餐
-  baptism -> 洗礼
-  testimony -> 见证
-  offering -> 奉献; tithe -> 十一奉献
-  repentance -> 悔改
-  grace -> 恩典
-  sanctification -> 成圣
-  the Holy Spirit -> 圣灵
-  Gentiles -> 外邦人
-  stewardship -> 管家的职分
-  elder -> 长老; deacon -> 执事
-
-# Names matter more than vocabulary: a mangled name is what people notice.
-Names, always in this form:
-  Pastor John Smith -> 史约翰牧师
-  Elder Mary Chen -> 陈美丽长老
-  Grace Community Church -> 恩典社区教会
-  the Joshua Fellowship -> 约书亚团契
+Use these terms when they occur in the speech.
+  product roadmap -> 产品路线图
+  pilot project -> 试点项目
+  release date -> 发布日期
+  R&D -> 研发
+  North Campus -> 北校区

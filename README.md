@@ -1,20 +1,20 @@
 # In-place Translation
 
-Live English ↔ Chinese sermon translation over church Wi-Fi. One Apple Silicon Mac
-listens to the sound desk, translates locally, and sends synchronized voice and
-subtitles to visitors' phones. Listeners scan a QR code and use their phone browser.
-Speech stays on the local network.
+Translate live speech between English and Mandarin Chinese on an Apple Silicon Mac.
+Use it for a lecture, a team meeting, a conference, or a community event. The app
+shows a bilingual transcript, floats captions over slides, and streams translated
+audio and subtitles to listeners who scan a QR code. Speech processing stays on the Mac.
 
 ## What you need
 
 - An Apple Silicon Mac with at least 16 GB of unified memory (macOS 27.2 or later for this build)
 - About 8 GB of free space for the app and default models
 - Internet access during the first setup and when choosing new models
-- A USB audio interface connected to the sound desk
-- Church Wi-Fi that the Mac and listeners' phones can both join
+- A microphone or audio interface
+- A shared local network if you want listeners to join on their phones
 
-Plug the Mac into power. A line feed from the sound desk will work much better than
-the built-in microphone.
+Use the Mac microphone in a quiet space. For a large room, connect a close microphone
+or take a direct feed from the venue's mixer. Plug the Mac into power for long sessions.
 
 ## Install the Mac app
 
@@ -30,7 +30,7 @@ The app checks existing caches and downloads missing files. You can cancel and r
 To change the selection later, choose **Translation → Choose Models on Next Launch**
 and reopen the app. Allow microphone and local network access when macOS asks.
 
-The app saves settings, glossary, caption certificate, and `sermon.log` under
+The app saves settings, glossary, caption certificate, and `translation.log` under
 `~/Library/Application Support/In-place Translation/`. Use **Translation → Open Data
 Folder** to find them. To bring settings over from the Terminal version, quit both
 and copy `config.json` and `glossary.txt` there. The app reuses the standard model
@@ -39,17 +39,20 @@ caches. Run one translator at a time on the Mac.
 To build the app from this repository, see the [Mac build instructions](macos/README.md).
 The [technical guide](TECHNICAL_GUIDE.md) covers the Terminal and launchd options.
 
-## Use it on Sunday
+## Start a session
 
-1. Connect the USB audio interface and join the church Wi-Fi.
-2. Open **In-place Translation.app** in Finder.
-3. Wait for the console to report that translation is running.
-4. Choose the microphone, spoken language, listener language, model, and voice.
-5. Speak into the input and confirm that the level meter and live transcript move.
-6. Let listeners scan the QR code and press **Listen live** on their phones.
+1. Open **In-place Translation.app** and allow microphone access.
+2. Choose **Spoken language** and **Translate to** under **Languages**.
+3. Optionally enter a **Topic**, such as `Battery design workshop`. Press Return or
+   click outside the field to save it. The topic helps the model interpret words
+   with several meanings, such as “cell”. Leave it blank for general translation.
+4. Select the microphone and speak a sentence. Check the level meter and live transcript.
+5. For a shared session, have listeners join the same network, scan the QR code,
+   and tap **Listen live**. Headphones help prevent feedback.
 
-Keep the console open during the service. Closing its window or quitting the app
-stops translation and releases the models.
+Keep the console open while translating. Quitting stops the microphone and releases
+the models. Anyone who can reach the listener address on the local network can hear
+the stream and read the captions. The local log also contains transcripts.
 
 ## What listeners receive
 
@@ -70,7 +73,7 @@ new translations to playback.
 The room can read along without a phone. In the console's Listeners card, **Pop out
 captions** opens a strip that stays on top of a fullscreen slideshow and shows only the
 newest translation, with the original above it if you tick **Show original**. The room
-already hears the preacher, so committed English from the local cascade goes to the projector
+already hears the speaker, so committed English from the local cascade goes to the projector
 before voice synthesis. The projector shows the current translation’s sentences in order.
 A newer translation replaces older waiting pieces, not the phone transcript. A displayed piece
 stays until five seconds on screen or 2.5 seconds after a newer translation arrives, whichever comes first.
@@ -83,27 +86,27 @@ covers the certificate prompt.
 
 ## Settings that matter most
 
-- **Microphone:** select the sound-desk input and confirm activity on the meter.
+- **Microphone:** select the active input and confirm activity on the meter.
 - **Languages:** name the spoken language when possible; automatic detection is useful
   only for genuinely bilingual speech.
-- **Glossary:** add ministry names, people's names, and preferred Bible wording. Changes
-  apply to the next sentence without restarting.
-- **Model:** the default 4B model fits a 16 GB Mac. Larger models improve difficult names
-  and Bible references but require more memory.
+- **Topic and glossary** apply from the next sentence and persist between sessions.
+  Clear them when switching subjects. Use the glossary to specify names, acronyms,
+  and preferred terms such as `pilot project -> 试点项目`. The
+  [general example](web/glossary.example.txt) and [optional Bible book names](examples/bible-books.txt)
+  can be pasted into the glossary. The app starts without a preset vocabulary.
+- **Model** defaults to Qwen3 4B on a 16 GB Mac. Larger models require more memory.
 - **Voice engine:** Kokoro is the default. Piper uses the CPU and is useful when GPU
   contention causes gaps. Qwen3-TTS offers higher quality at lower speed.
 - **Voice buffer:** start with 400 ms. The bridge automatically raises it after a voice
   underrun and gradually lowers the extra buffer after stable turns.
 
-Most model or voice changes require a restart; the console tells you when. Microphone,
-glossary, target language, and voice-buffer changes apply live where possible. If the
-console shows **Text only**, captions still work. Use **Restart** to retry the audio encoder.
+The console tells you when a model change requires a restart.
+Changing the target language reloads the voice automatically. If the console shows **Text only**, captions still work. Use **Restart** to retry the audio encoder.
 
 ## Important limits
 
-- Translation begins after the preacher pauses, so it is unsuitable for rapid dialogue.
-- Small local models can mistranslate theological language. This is an accessibility aid,
-  not the sermon of record.
+- Translation begins after the speaker pauses, so it is unsuitable for rapid dialogue.
+- Check names, figures, and technical terms before relying on the transcript.
 - Very long speech without pauses increases delay. A backlog over 20 seconds is dropped
   from the queue and playback buffer so listeners can return to live audio. Captions for
   the dropped speech still appear, without audio timing.
@@ -140,7 +143,7 @@ python3 tests/check_caption_pipeline.py  # in the installed speech-to-speech vir
 ```
 
 For ordinary use, the operator console is the manual. If something unusual happens,
-open the [technical guide](TECHNICAL_GUIDE.md) and check `sermon.log`.
+open the [technical guide](TECHNICAL_GUIDE.md) and check `translation.log`.
 
 ## Licence
 

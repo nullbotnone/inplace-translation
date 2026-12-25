@@ -4,7 +4,7 @@
 set -eo pipefail
 cd "$(dirname "$0")"
 
-# Every line of sermon.log carries the time it was written. launchd already points our output
+# Every line of translation.log carries the time it was written. launchd already points our output
 # at that file; a run from Terminal or the .command shows it plain in the window and copies it
 # there. Ctrl-C is ignored by tee and the stamper so they outlive the shutdown messages, and
 # Python runs unbuffered, or lines reach the stamper -- and get its time -- minutes late.
@@ -12,14 +12,14 @@ stamp() { perl -MPOSIX -pe 'BEGIN { $| = 1; $SIG{INT} = "IGNORE" }
                             print strftime("%Y-%m-%d %H:%M:%S ", localtime)'; }
 export PYTHONUNBUFFERED=1
 if [ -t 1 ]; then
-    exec > >(tee -ia >(stamp >> sermon.log)) 2>&1
+    exec > >(tee -ia >(stamp >> translation.log)) 2>&1
 else
     exec > >(stamp) 2>&1
 fi
 echo "=== started ==="
 
-# These two failures are otherwise a bash error or a Python traceback in sermon.log,
-# which is no help to whoever is standing at the Mac ten minutes before the service.
+# These two failures are otherwise a bash error or a Python traceback in translation.log,
+# which is no help to whoever is standing at the Mac ten minutes before the event.
 if [ ! -f .venv/bin/activate ]; then
     echo "No Python environment here yet. Set one up first:" >&2
     echo "    brew install python@3.12" >&2
