@@ -245,7 +245,11 @@
 <div class="cards">
 
   <section class="card">
-    <h2 data-zh="语言" data-tw="語言" data-en="Languages"></h2>
+    <div class="card-head">
+      <h2 data-zh="语言" data-tw="語言" data-en="Languages"></h2>
+      <button class="compact" type="button" id="swap" data-zh="交换语言" data-tw="交換語言"
+              data-en="Swap languages"></button>
+    </div>
     <label data-cascade-only>
       <span data-zh="输入语言" data-tw="輸入語言" data-en="Spoken language"></span>
       <select id="source">
@@ -458,7 +462,7 @@ const STR = {
         configsavefailed:"未能保存设定。请检查 translation.log。",
         restarting:"正在重启。模型加载约需一分钟。", restartneeded:"需要重启：刚才更改的设定要重启后才会生效。",
         micprompt:"请对麦克风讲话，音量条应有反应。", micgood:"输入音量正常。", micstandby:"启动后检查输入", micnone:"未检测到输入", micokbrief:"输入正常", micloud:"输入过大",
-        micsilent:"未侦测到音频输入，请检查线路与所选设备。", micclip:"输入音量过载，请降低输入音量。",
+        micquiet:"等待讲话", micsilent:"如果有人正在讲话，请检查线路与所选设备。", micclip:"输入音量过载，请降低输入音量。",
         direction:"输入语言为{a}，听众听到{b}。", samelang:"输入语言与听众语言相同，不会进行翻译。",
         autolang:"自动检测已开启。说{b}时会跳过翻译，听众将听不到语音。",
         heard:"听到", translated:"翻译",
@@ -474,7 +478,7 @@ const STR = {
         configsavefailed:"未能儲存設定。請檢查 translation.log。",
         restarting:"正在重啟。模型載入約需一分鐘。", restartneeded:"需要重啟：剛才更改的設定要重啟後才會生效。",
         micprompt:"請對麥克風講話，音量條應有反應。", micgood:"輸入音量正常。", micstandby:"啟動後檢查輸入", micnone:"未偵測到輸入", micokbrief:"輸入正常", micloud:"輸入過大",
-        micsilent:"未偵測到音訊輸入，請檢查線路與所選裝置。", micclip:"輸入音量過載，請降低輸入音量。",
+        micquiet:"等待講話", micsilent:"如果有人正在講話，請檢查線路與所選裝置。", micclip:"輸入音量過載，請降低輸入音量。",
         direction:"輸入語言為{a}，聽眾聽到{b}。", samelang:"輸入語言與聽眾語言相同，不會進行翻譯。",
         autolang:"自動偵測已開啟。說{b}時會跳過翻譯，聽眾將聽不到語音。",
         heard:"聽到", translated:"翻譯",
@@ -491,7 +495,7 @@ const STR = {
         configsavefailed:"Settings were not saved. Check translation.log.",
         restartneeded:"Restart required — the setting you just changed takes effect after restarting.",
         micprompt:"Speak into the microphone. The level meter should respond.", micgood:"Input level is normal.", micstandby:"Check after starting", micnone:"No input detected", micokbrief:"Input looks good", micloud:"Input too loud",
-        micsilent:"No audio input detected. Check the cable and the selected device.",
+        micquiet:"Listening", micsilent:"If someone is speaking, check the cable and the selected device.",
         micclip:"Input is clipping. Lower the input level.",
         direction:"Translating from {a} to {b}.", samelang:"Source and target languages are identical. Nothing will be translated.",
         autolang:"Auto-detect skips speech already in {b}. Listeners hear silence during those passages.",
@@ -603,17 +607,19 @@ function paint() {
     $(id).setAttribute("aria-busy", String(busyAction === id)));
   if (!s) return;
 
-  const from = LANGNAME[lang][s.config.source], into = LANGNAME[lang][s.config.target];
+  const omni = s.config.engine === "omni";
+  const from = LANGNAME[lang][omni ? "auto" : s.config.source], into = LANGNAME[lang][s.config.target];
   $("directionbrief").textContent = `${from} → ${into}`;
   // Qwen3-Omni hears the audio itself: no recogniser to give a language to, no translator
   // model to choose, and it runs without history. Leaving those live invites the operator to
   // set something that does nothing.
-  const omni = s.config.engine === "omni";
   document.querySelectorAll("[data-cascade-only]").forEach((el) => {
     el.classList.toggle("inert", omni);
     el.querySelectorAll("select,input").forEach((f) => { f.disabled = omni; });
   });
   $("enginehint").textContent = omni ? t("omniignores") : "";
+  $("swap").disabled = dead || omni || state === "starting" || s.config.source === "auto"
+    || s.config.source === s.config.target;
 
   // A voice speaks one language and belongs to one engine, so the list follows both. An
   // engine or language bridge.py grew but this table did not is a missing dropdown, not a
@@ -667,11 +673,12 @@ function paint() {
 
   $("level").style.width = Math.min(100, s.level * 140) + "%";
   $("level").className = s.level > .92 ? "hot" : s.level < .02 ? "quiet" : "";
-  const micState = !translating ? t("micprompt")
-    : s.level < .02 ? t("micsilent") : s.level > .92 ? t("micclip") : t("micgood");
+  const silent = s.level < .02 && s.quiet_s >= 10;
+  const micState = !translating ? t("micprompt") : silent ? t("micsilent")
+    : s.level < .02 ? t("micprompt") : s.level > .92 ? t("micclip") : t("micgood");
   $("levelhint").textContent = micState;
-  $("micbrief").textContent = !translating ? t("micstandby")
-    : s.level < .02 ? t("micnone") : s.level > .92 ? t("micloud") : t("micokbrief");
+  $("micbrief").textContent = !translating ? t("micstandby") : silent ? t("micnone")
+    : s.level < .02 ? t("micquiet") : s.level > .92 ? t("micloud") : t("micokbrief");
 
   // Don't fight the operator's cursor: only fill fields they aren't editing.
   CFG.forEach((key) => {
@@ -713,6 +720,12 @@ const act = async (id, path, done) => {
   }
 };
 
+// Submit both languages together. A pair of separate changes would briefly select
+// the same language on both sides and could restart with the wrong recogniser.
+$("swap").onclick = () => {
+  const {source, target} = current.config;
+  saveSettings({source: target, target: source});
+};
 $("startbtn").onclick = () => act("startbtn", "/api/start");
 $("stopbtn").onclick = () => act("stopbtn", "/api/stop");
 $("restartbtn").onclick = () => act("restartbtn", "/api/restart", () => {
@@ -799,7 +812,11 @@ CFG.forEach((key) => $(key).addEventListener("change", () => {
   const el = $(key);
   let value = el.type === "number" ? Number(el.value) : el.value;
   if (key === "device") value = el.value === "" ? null : el.value;
-  post("/api/config", { [key]: value }).then((r) => {
+  saveSettings({ [key]: value });
+}));
+
+function saveSettings(changes) {
+  post("/api/config", changes).then((r) => {
     // A live setting can save after a model setting. Never let its `false` response erase
     // the restart the earlier change still needs.
     restartPending = restartPending || r.restart_required;
@@ -809,7 +826,7 @@ CFG.forEach((key) => $(key).addEventListener("change", () => {
     console.error(error);
     toast("configsavefailed");
   });
-}));
+}
 
 fetch("/api/glossary").then((r) => r.json()).then(({ text }) => {
   $("glossary").value = text;
@@ -855,10 +872,12 @@ document.addEventListener("keydown", (event) => {
 // again with more of it each time, under the same id from the bridge. Revise the line that
 // is already on screen instead of stacking up four versions of one sentence.
 const onScreen = new Map();
-function addLine(line) {
+function addLine(line, early = false) {
   const log = $("log");
   const showing = onScreen.get(line.id);
   if (showing) {
+    if (early && !showing.early) return;
+    showing.early = early;
     showing.textContent = line.text;
     if (log.scrollHeight - log.scrollTop - log.clientHeight < 40) log.scrollTop = log.scrollHeight;
     return;
@@ -875,6 +894,7 @@ function addLine(line) {
   tag.textContent = tag.dataset[lang];
   const body = document.createElement("div");
   body.className = line.kind;
+  body.early = early;
   body.textContent = line.text;
   // stay pinned to the newest line, unless the operator has scrolled up to read something
   const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
@@ -900,6 +920,15 @@ es.addEventListener("status", (e) => {
   paint();
 });
 es.addEventListener("line", (e) => addLine(JSON.parse(e.data)));
+es.addEventListener("caption-text", (e) => addLine(JSON.parse(e.data), true));
+es.addEventListener("caption-revoked", (e) => {
+  const {id} = JSON.parse(e.data);
+  const body = onScreen.get(id);
+  if (body?.early) {
+    body.parentNode.remove();
+    onScreen.delete(id);
+  }
+});
 es.onopen = () => { linkLost = false; paint(); };
 es.onerror = () => { linkLost = true; paint(); };
 

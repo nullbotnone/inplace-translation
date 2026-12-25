@@ -43,7 +43,12 @@ final class TranslationApp: NSObject, NSApplicationDelegate, NSWindowDelegate, W
             edit.addItem(withTitle: name, action: NSSelectorFromString(name == "Select All" ? "selectAll:" : name.lowercased() + ":"), keyEquivalent: key)
         }
         menu.addItem(withTitle: edit.title, action: nil, keyEquivalent: "").submenu = edit
+        let windows = NSMenu(title: "Window")
+        windows.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        windows.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        menu.addItem(withTitle: windows.title, action: nil, keyEquivalent: "").submenu = windows
         NSApp.mainMenu = menu
+        NSApp.windowsMenu = windows
         window.title = "In-place Translation"
         window.minSize = NSSize(width: 620, height: 460)
         window.delegate = self

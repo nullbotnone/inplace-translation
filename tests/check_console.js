@@ -84,6 +84,7 @@ const dataEls = [...attrEls, ...Object.values(byId)];
 
 const listeners = {};
 const errors = [];
+const changes = [];
 const sandbox = {
   document: {
     documentElement: { lang: "", dataset: {} },
@@ -104,7 +105,9 @@ const sandbox = {
   // Everything but the device list is driven by hand below. /api/devices has to answer,
   // because the picker it fills is the one part of this page built from data the Mac
   // supplies at runtime -- and a stub that never answers leaves that branch unexecuted.
-  fetch: (path) => path === "/api/devices"
+  fetch: (path, options) => path === "/api/config"
+    ? (changes.push(JSON.parse(options.body)), new Promise(() => {}))
+    : path === "/api/devices"
     ? Promise.resolve({ ok: true, json: () => Promise.resolve(
         { devices: [{ name: "Jie\u2019s AirPods Pro", channels: 1 }], error: "" }) })
     : new Promise(() => {}),
@@ -142,6 +145,19 @@ for (const [name, data] of [["status", status], ["line", { kind: "out", text: "�
     errors.push(`on ${name}: ${e.message}`);
   }
 }
+
+for (const [level, quiet_s, hint] of [[0, 4, "Listening"], [0, 10, "No input detected"],
+                                     [.42, 0, "Input looks good"]]) {
+  listeners.status({data: JSON.stringify({...status, level, quiet_s})});
+  if (byId.micbrief.textContent !== hint) errors.push("unexpected mic hint at " + quiet_s + "s");
+}
+if (byId.swap.disabled) errors.push("cannot swap a fixed pair");
+byId.swap.onclick();
+if (changes.length !== 1 || changes[0].source !== "zh" || changes[0].target !== "en")
+  errors.push("swapping must send one complete language pair");
+listeners.status({data: JSON.stringify({...status, config: {...status.config, source: "auto"}})});
+if (!byId.swap.disabled) errors.push("swap would set the target to auto");
+listeners.status({data: JSON.stringify(status)});
 
 // the transcript must stay bounded: it is on screen for a whole sermon
 for (let i = 0; i < 200; i++) {
@@ -220,6 +236,8 @@ if (!cascadeOnly.every((l) => l.classList.contains("inert")))
   errors.push("a setting the audio engine ignores was left live");
 if (!cascadeOnly.every((l) => l.querySelectorAll()[0].disabled))
   errors.push("a setting the audio engine ignores was left editable");
+if (!byId.swap.disabled || !byId.directionbrief.textContent.includes("auto-detect"))
+  errors.push("Omni displayed a fixed source or allowed swapping");
 if (!byId.enginehint.textContent) errors.push("nothing explained why those went grey");
 // and back again: switching engines must restore them
 listeners.status({ data: JSON.stringify(status) });
@@ -289,6 +307,18 @@ if (nthLast(2) !== "The topic of death is significant" || nthLast(1) !== "他就
 listeners.line({ data: JSON.stringify({ kind: "out", text: "so some say", at: "10:41:07", id: 96, reply_to: 93 }) });
 if (nthLast(2) !== "so some say" || nthLast(3) !== "The topic of death is significant")
   errors.push(`a turn's second sentence was filed out of order: ${[nthLast(3), nthLast(2), nthLast(1)]}`);
+
+const preview = {kind: "out", text: "星期五。", id: "translation:rapid", reply_to: 94};
+const emit = (name, line) => listeners[name]({data: JSON.stringify(line)});
+emit("caption-text", preview);
+if (nthLast(1) !== preview.text) errors.push("console waited for the audio");
+emit("line", {...preview, text: "本周五。"});
+emit("caption-text", preview);
+emit("caption-revoked", preview);
+if (nthLast(1) !== "本周五。") errors.push("a late preview replaced the final translation");
+emit("caption-text", {...preview, id: "cancelled"});
+emit("caption-revoked", {id: "cancelled"});
+if (nthLast(1) !== "本周五。") errors.push("cancelled preview remained on screen");
 
 // Clearing removes the rows and their id cache. Otherwise a later revision with the same id
 // updates a detached node and silently leaves the console showing "No transcript yet."

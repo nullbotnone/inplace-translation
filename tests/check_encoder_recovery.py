@@ -163,6 +163,9 @@ def check(scratch):
         media_time = spoken["voice_at"] - sync_after["origin"]
         mp3 = prefix + fresh_audio.read(12000)
 
+        # Every listener joins on a complete frame, even after an encoder restart.
+        assert bridge.MP3_CHUNK == 216
+        assert all(mp3[i:i+2] == b"\xff\xf3" for i in range(0, len(mp3) - 1, bridge.MP3_CHUNK))
         decoded = subprocess.run(
             ["ffmpeg", "-v", "error", "-f", "mp3", "-i", "pipe:0", "-f", "s16le", "pipe:1"],
             input=mp3, capture_output=True, check=True).stdout
@@ -170,7 +173,7 @@ def check(scratch):
         first_speech = next((index / 16000 for index, sample in enumerate(samples) if abs(sample) > 512), None)
         assert first_speech is not None, "recovered MP3 contained only silence"
         # MP3 adds frame and codec delay; a timestamp on the dead encoder's clock misses by much more.
-        assert media_time > 0 and abs(first_speech - media_time) < .20, (first_speech, media_time)
+        assert media_time > 0 and abs(first_speech - media_time) < .05, (first_speech, media_time)
         print(f"Successful Restart: {len(mp3)} MP3 bytes; speech at {first_speech:.3f}s, "
               f"listener subtitle at {media_time:.3f}s; projector received {restored!r}")
 

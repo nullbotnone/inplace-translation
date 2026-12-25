@@ -34,10 +34,23 @@ function projector() {
     }
     now = end;
   }
-  function caption(text, id) {source.handlers.caption({data: JSON.stringify({text, id})});}
+  function caption(text, id, original) {
+    if (original) source.onmessage({data: JSON.stringify({kind:"src", id:5, text:original})});
+    source.handlers.caption({data: JSON.stringify({text, id, reply_to:5})});
+  }
   function revoke(id) {source.handlers['caption-revoked']({data: JSON.stringify({id})});}
   return {ids, caption, advance, revoke};
 }
+
+const bilingual = projector();
+bilingual.caption('Open the window.', 'window', '打开窗户。');
+assert.equal(bilingual.ids.src.textContent, '');
+bilingual.ids.showsrc.checked = true;
+bilingual.ids.showsrc.onchange();
+assert.equal(bilingual.ids.src.textContent, '打开窗户。', 'Show original missed the current sentence');
+bilingual.advance(20000);
+bilingual.ids.showsrc.onchange();
+assert.equal(bilingual.ids.src.textContent, '', 'expired original reappeared');
 
 const live = projector();
 live.caption('For God so loved the world that he gave his only Son, so that everyone who believes in him may have eternal life.');
@@ -62,16 +75,15 @@ const short = projector();
 short.caption('For God so loved the world.');
 short.advance(100); short.caption('He gave his only Son.');
 assert.equal(short.ids.out.textContent, 'For God so loved the world.', 'a just-shown caption must remain visible');
-short.advance(2499);
+short.advance(2399);
 assert.equal(short.ids.out.textContent, 'For God so loved the world.');
 short.advance(1);
 assert.equal(short.ids.out.textContent, 'He gave his only Son.', 'the new caption must appear within 2.5 seconds');
 
 const aged = projector();
 aged.caption('For God so loved the world.');
-aged.advance(4500); aged.caption('He gave his only Son.');
-aged.advance(500);
-assert.equal(aged.ids.out.textContent, 'He gave his only Son.', 'a caption already visible for five seconds must give way');
+aged.advance(2800); aged.caption('He gave his only Son.');
+assert.equal(aged.ids.out.textContent, 'He gave his only Son.', 'an already readable line must give way immediately');
 
 const sentences = projector();
 sentences.caption('The light shines in the darkness.', 'translation:earlier');
@@ -80,7 +92,7 @@ sentences.caption('God is love.', 'translation:love');
 sentences.advance(400);
 sentences.caption('Abide in him.', 'translation:love');
 sentences.caption('Love one another.', 'translation:love');
-sentences.advance(2100);
+sentences.advance(2000);
 assert.equal(sentences.ids.out.textContent, 'God is love.', 'the arriving translation must start with its first sentence');
 sentences.advance(4999);
 assert.equal(sentences.ids.out.textContent, 'God is love.', 'another sentence in the same translation does not cut the reading hold');

@@ -127,3 +127,32 @@ sink = Sink()
 bridge.pacer(sink, sink.stop)
 assert sink.blocks == [samples, bytes(len(samples))], "queued cancellation erased its neighbor or leaked audio"
 print("ok: early English, multiple sentences, overlap, final lineage, cancellation and passthrough")
+
+# Chinese captions and the operator console must be just as early. A repeated
+# source belonging to a new turn needs its own ID, even before either voice plays.
+pipeline.cfg.update(source="en", target="zh")
+pipeline.ws = [
+    source("item_4", "The train is here."),
+    early("four", "item_4", "列车到了。"),
+    early("four", "item_4", "请上车。", 1),
+    source("item_5", "The train is here."),
+    early("five", "item_5", "列车到了。"),
+    lineage("four", "item_4", "resp_4"),
+    audio_event("_transcript.done", "resp_4", transcript="列车到了。请上车。"),
+    terminal("resp_4", "completed"),
+    json.dumps({"type": "sermon.caption.revoked", "response_key": "five"}),
+]
+with bridge.events.subscribe() as console, bridge.subs.subscribe() as listener:
+    pipeline._read_ws()
+    messages = drain()
+    updates = [console.get_nowait() for _ in range(console.qsize())]
+for batch in (messages, updates):
+    previews = [line for kind, line in batch if kind == "caption-text"]
+    assert len(previews) == 3
+    assert previews[1]["text"] == "列车到了。请上车。"
+    assert previews[1]["reply_to"] != previews[2]["reply_to"]
+    assert ("caption-revoked", {"id": "translation:five"}) in batch
+    final = [line for kind, line in batch if kind == "line" and line["kind"] == "out"]
+    assert len(final) == 1 and final[0]["text_only"], "no audio must not leave a booking"
+    assert final[0]["id"] == previews[1]["id"]
+print("ok: early Chinese, console previews, repeated sources and text-only completion")

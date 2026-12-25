@@ -52,6 +52,9 @@ from speech_to_speech.cli import main
 from mlx_audio.stt.models.whisper import whisper as mlx_whisper
 
 kokoro_handler.WHISPER_LANGUAGE_TO_KOKORO_LANG.clear()
+# The selected voice is already loaded. The upstream language switch also primes
+# unrelated English, Spanish and French voices even when translating into Chinese.
+kokoro_handler.KokoroTTSHandler._preload_multilingual_voices = lambda self: None
 
 # The handler receives the *input* language with every TTS chunk. On an English output from a
 # Chinese talk that is "zh", which is a fact about the microphone and not about the text now

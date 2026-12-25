@@ -401,6 +401,8 @@ now += 200; tick();
 if (responseLines(love.id)[0]?.children[1].textContent !== love.text)
   throw new Error("a stalled audio clock hid the caption past its fallback deadline");
 
+eventSource.onmessage({data:JSON.stringify({kind:"src", text:"Already in English.", id:901, passthrough:true})});
+if (dots()) throw new Error("same-language speech left the translation indicator spinning");
 eventSource.onerror();
 if (ids.connection.dataset.state !== "offline") throw new Error("disconnect was not surfaced");
 console.log("ok: listener UI connects, preserves history at the live edge, reveals lines as "

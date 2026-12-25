@@ -60,6 +60,34 @@ def check_audio_backlog():
                         [("The Word became flesh.", 0.050)]], f"subtitle frames by block: {captions}"
 
 
+def check_stop_and_partial_block():
+    size = bridge.BLOCK * 2
+    stale, tail = b"\x01" * size, b"\x02" * 100
+    stop = threading.Event()
+    actual = []
+    bridge.queue_audio(stale * 2)
+    bridge.queue_audio(stale)
+
+    class Sink:
+        def write(self, chunk):
+            actual.append(chunk)
+            if len(actual) == 1:
+                bridge.pipeline.stop()
+                bridge.queue_audio(tail)
+            elif len(actual) == 3:
+                stop.set()
+
+        def flush(self):
+            pass
+
+    before = bridge.stream_pcm_bytes
+    bridge.pacer(Sink(), stop)
+    assert actual == [stale, tail.ljust(size, b"\0"), bytes(size)], "stale PCM or missing tail after Stop"
+    assert bridge.played_bytes == bridge.queued_bytes
+    assert bridge.stream_pcm_bytes == before + 3 * size
+
+
 if __name__ == "__main__":
     check_audio_backlog()
+    check_stop_and_partial_block()
     print("ok: overflow discards stale PCM and aligns the first fresh block and subtitle")

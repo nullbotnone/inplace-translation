@@ -64,8 +64,8 @@ times.
 
 Sentence timing is synchronized; word timing is approximate because the voice engines
 do not provide phoneme timestamps. Chinese reveals by character and English by
-approximate syllable timing. With audio off or paused, committed English from the local
-cascade appears before voice synthesis. Resuming audio keeps the transcript and synchronizes
+approximate syllable timing. With audio off or paused, the local cascade shows both
+English and Mandarin translations before voice synthesis. Resuming audio keeps the transcript and synchronizes
 new translations to playback.
 
 ## Captions on the projector
@@ -73,11 +73,12 @@ new translations to playback.
 The room can read along without a phone. In the console's Listeners card, **Pop out
 captions** opens a strip that stays on top of a fullscreen slideshow and shows only the
 newest translation, with the original above it if you tick **Show original**. The room
-already hears the speaker, so committed English from the local cascade goes to the projector
-before voice synthesis. The projector shows the current translation’s sentences in order.
-A newer translation replaces older waiting pieces, not the phone transcript. A displayed piece
-stays until five seconds on screen or 2.5 seconds after a newer translation arrives, whichever comes first.
-Drag the strip onto the projector screen and size it there.
+already hears the speaker, so the local cascade sends each translated sentence to the
+console and projector before voice synthesis. The projector advances through one translation
+at five seconds per piece. A new translation replaces waiting pieces and appears as soon
+as the current piece has had 2.5 seconds on screen. The phone keeps the full transcript.
+Drag the strip onto the projector screen and size it there. Press **⌘W** to close the
+active caption window on the Mac.
 
 The Mac app has a floating captions window. On a separate presentation computer,
 use Chrome or Edge to open the `https://` caption
@@ -87,8 +88,8 @@ covers the certificate prompt.
 ## Settings that matter most
 
 - **Microphone:** select the active input and confirm activity on the meter.
-- **Languages:** name the spoken language when possible; automatic detection is useful
-  only for genuinely bilingual speech.
+- **Languages** work best when you select the spoken language. Use **Swap languages**
+  to reverse a fixed language pair. Automatic detection is useful for bilingual speech.
 - **Topic and glossary** apply from the next sentence and persist between sessions.
   Clear them when switching subjects. Use the glossary to specify names, acronyms,
   and preferred terms such as `pilot project -> 试点项目`. The
@@ -126,6 +127,8 @@ Changing the target language reloads the voice automatically. If the console sho
 
 ```bash
 python3 tests/check_macos_app.py       # after building, replays speech in both directions
+python3 tests/benchmark_translation.py  # quit the app first, requires Essentials
+python3 tests/benchmark_translation.py --noise  # repeat with background noise
 python3.12 tests/check_launch_agent.py  # uses installed Homebrew FFmpeg; no agent or microphone
 python3 tests/test_bridge.py
 python3 tests/test_audio_backlog.py

@@ -55,15 +55,13 @@ STARVED_BLOCKS = 5                # 100 ms of silence inside a turn before we sa
 LEAD_STEP_MS = 250                # added each time the voice runs out
 LEAD_MAX_MS = 2000                # ... up to here: past this the delay is worse than the gap
 LEAD_DECAY_MS = 50                # ... and handed back, a turn at a time
-DELIVERY_LAG_MS = 100             # a subtitle is published when its audio is written to the
-                                  # encoder, but the listener's socket does not see those
-                                  # bytes for another tenth of a second. Measured across a
-                                  # recorded stream: 0.08, 0.10, 0.10, 0.08, 0.14 s at ten
-                                  # second intervals. Without it every line lands early.
-BITRATE = 48000                   # mp3 bits per second
-MP3_CHUNK = 256                   # one mp3 frame at this bitrate and rate, in bytes. Reading
-                                  # 1024 held four frames back: 303 ms before the first byte
-                                  # left the encoder, against 124 ms a frame at a time.
+# Measured with an impulse through our 16 kHz libmp3lame pipeline. Decoding
+# adds 1105 samples to the media clock. Socket delivery time varies by listener.
+DELIVERY_LAG_MS = round(1105 * 1000 / RATE)
+BITRATE = 48000
+# One MPEG-2 Layer III frame spans 576 samples. Every new phone must start on
+# a frame boundary so its media clock maps to the exact origin we announce.
+MP3_CHUNK = BITRATE * 576 // (8 * RATE)
 MAX_QUEUED = 10 * BITRATE // 8 // MP3_CHUNK   # ~10 s buffered per listener before eviction
 SUBTITLE_WRITE_TIMEOUT_S = 5
 PCM_SPEECH_FLOOR = 128            # ignore digital silence at the head and tail of TTS output
@@ -336,6 +334,7 @@ out_q = queue.Queue()             # translated PCM, chunked
 # it, which is what keeps a sentence's text with the sentence being spoken rather than with
 # the translator, who is several sentences ahead.
 audio_lock = threading.Lock()
+audio_epoch = 0                   # invalidates PCM already pulled into the pacer on Stop
 queued_bytes = 0                  # handed to the pacer
 played_bytes = 0                  # translated PCM handed to the encoder or skipped on overflow
 stream_pcm_bytes = 0              # all PCM handed on, including silence between translations
@@ -421,13 +420,21 @@ def publish_booking(line, voice_at=None, *, text_only=False):
     subtitle(kind, text, secs, reply_to, voice_at, line_id=line_id, text_only=text_only)
 
 
-def flush_booked():
-    """Publish what the voice will now never reach: a dropped backlog, or a pipeline that
-    stopped. The audio is what there was too much of; the words still have to arrive."""
+def stop_audio():
+    """Silence queued speech immediately, retaining text for completed translations."""
+    global played_bytes, audio_epoch
     with audio_lock:
+        audio_epoch += 1
+        while not out_q.empty():
+            out_q.get_nowait()
+        played_bytes = queued_bytes
+        revoked_audio.clear()
+        audible_marks.clear()
+        encoder_marks.clear()
+        ran_dry.clear()
         stranded, booked[:] = list(booked), []
     for _, line in stranded:
-        publish_booking(line)
+        publish_booking(line, text_only=True)
 
 
 def port_open(port):
@@ -509,6 +516,7 @@ def early_caption(line_id, reply_to, sentence, combined):
             del early_recent[next(iter(early_recent))]
         caption(sentence, reply_to, line_id=line_id)
         subs.publish(subtitle_frame(early_recent[line_id], "caption-text"))
+        events.publish(("caption-text", early_recent[line_id]))
     trace.mark("early_release", response=line_id)
 
 
@@ -516,15 +524,16 @@ def revoke_caption(line_id):
     with subtitle_lock:
         early_recent.pop(line_id, None)
         subs.publish(subtitle_frame({"id": line_id}, "caption-revoked"))
+        events.publish(("caption-revoked", {"id": line_id}))
 
 
 def subtitle(kind, text, secs=0.0, reply_to=None, voice_at=None, *, line_id=None,
-             exact_source=False, text_only=False):
+             exact_source=False, text_only=False, passthrough=False):
     with subtitle_lock:
-        return _subtitle(kind, text, secs, reply_to, voice_at, line_id, exact_source, text_only)
+        return _subtitle(kind, text, secs, reply_to, voice_at, line_id, exact_source, text_only, passthrough)
 
 
-def _subtitle(kind, text, secs, reply_to, voice_at, line_id, exact_source, text_only):
+def _subtitle(kind, text, secs, reply_to, voice_at, line_id, exact_source, text_only, passthrough):
     """kind is "src" (what the speaker said) or "out" (the translation). Returns its id.
 
     secs is how long the voice takes to say this line. A whole sentence put on screen at the
@@ -543,6 +552,7 @@ def _subtitle(kind, text, secs, reply_to, voice_at, line_id, exact_source, text_
         return None
     if kind == "src" and not exact_source and heard_turn and same_turn(heard_turn["text"], text):
         heard_turn["text"] = text                  # the backlog keeps the finished version
+        heard_turn["passthrough"] = passthrough
         line = dict(heard_turn)
     else:
         # Every line gets its own id; only a re-transcription reuses one. Counting turns
@@ -551,6 +561,8 @@ def _subtitle(kind, text, secs, reply_to, voice_at, line_id, exact_source, text_
         turns += 1
         line = {"kind": kind, "text": text, "at": time.strftime("%H:%M:%S"),
                 "secs": round(secs, 2), "id": line_id if line_id is not None else turns}
+        if passthrough:
+            line["passthrough"] = True
         if reply_to is not None:
             line["reply_to"] = reply_to
         # A phone's audio element has its own zero point, but every translated line shares
@@ -611,7 +623,8 @@ class Pipeline:
         self.state = "stopped"      # stopped | starting | running | error
         self.detail = ""
         self.proc = self.ws = self.mic = self.omni = None
-        self.level = 0.0            # most recent mic peak, 0..1
+        self.mic_peaks = deque(maxlen=16)  # cover the 500 ms between console updates
+        self.last_signal = 0.0
         self.extra_lead = 0         # buffer the bridge added on top of the operator's
         self.last_cb = 0.0          # when the mic last handed us a block
         self.capture_frames = 0
@@ -630,7 +643,8 @@ class Pipeline:
             state, detail = "degraded", issue
         return {"state": state, "detail": detail, "config": cfg,
                 "config_warning": config_warning,
-                "listeners": audio.count(), "level": round(self.level, 3),
+                "listeners": audio.count(), "level": round(max(tuple(self.mic_peaks), default=0.0), 3),
+                "quiet_s": int(time.monotonic() - self.last_signal) if self.mic else 0,
                 "stoppable": self.stoppable(),
                 "url": f"http://{lan_ip()}:{HTTP_PORT}/",
                 "captions": f"https://{lan_ip()}:{CAPTION_PORT}/captions" if tls_ready else ""}
@@ -810,12 +824,8 @@ class Pipeline:
                     "--model_name", OMNI_MODEL,
                     "--responses_api_base_url", f"http://127.0.0.1:{HTTP_PORT}/omni/v1",
                     "--tts", c["tts"],
-                    # No history. Given previous turns the model starts answering the chat
-                    # rather than translating it: it prefixes replies with "Assistant:" and,
-                    # by the fourth turn, began translating the prompt out loud instead of
-                    # translating. One utterance at a time is what it is good at, and the
-                    # prompt asks for sentence-for-sentence anyway. Hence chat_size stays a
-                    # cascade-only setting.
+                    # With history the audio model can start answering questions or
+                    # reading the prompt. Translate one utterance at a time.
                     "--chat_size", "0",
                     "--min_silence_ms", str(c["min_silence_ms"]), "--num_pipelines", "1",
                     "--stream_batch_sentences", "1", "--no_compact_history",
@@ -857,9 +867,10 @@ class Pipeline:
                 with contextlib.suppress(Exception):
                     self.mic.close()
                 self.mic = None
-            self.level = 0.0
+            self.mic_peaks.clear()
             # Detach before closing so the reader doesn't report intentional shutdown as a loss.
             ws, self.ws = self.ws, None
+            stop_audio()
             if ws:
                 with contextlib.suppress(Exception):
                     ws.close()
@@ -873,7 +884,6 @@ class Pipeline:
                         child.kill()
                         child.wait()
                     setattr(self, name, None)
-            flush_booked()          # ... and a pipeline that stops owes its last words
             self._set("stopped", "")
 
     def restart(self):
@@ -909,6 +919,9 @@ class Pipeline:
             print(f"!! {want} is not connected, using the system default", flush=True)
             want = None
 
+        self.mic_peaks.clear()
+        self.last_signal = time.monotonic()
+
         def cb(indata, frames, t, status):
             self.last_cb = time.monotonic()
             if trace.ENABLED:
@@ -916,13 +929,18 @@ class Pipeline:
                 self.capture_times.append((self.capture_frames, time.monotonic_ns()))
             raw = bytes(indata)
             samples = array.array("h", raw)
-            self.level = max(abs(min(samples)), abs(max(samples))) / 32768 if samples else 0.0
+            peak = max(abs(min(samples)), abs(max(samples))) / 32768 if samples else 0.0
+            self.mic_peaks.append(peak)
+            if peak >= .02:
+                self.last_signal = self.last_cb
             with contextlib.suppress(Exception):
                 self.ws.send(json.dumps({"type": "input_audio_buffer.append",
                                          "audio": base64.b64encode(raw).decode()}))
 
+        # Supply one 32 ms Silero frame per callback so the VAD sees the end of
+        # speech without waiting for the remainder of a larger capture buffer.
         self.mic = sd.RawInputStream(samplerate=RATE, channels=1, dtype="int16",
-                                     device=want, blocksize=BLOCK * 4, callback=cb)
+                                     device=want, blocksize=512, callback=cb)
         self.mic.start()
         self.last_cb = time.monotonic()      # a fresh stream is not a dead one
 
@@ -943,7 +961,6 @@ class Pipeline:
                 alive = False                # a stream that raises when asked is not alive
             if alive:
                 return
-            self.level = 0.0
             try:
                 self._open_mic()             # it may be back, or the default will do
                 print("!! the microphone stopped; reopened it", flush=True)
@@ -984,6 +1001,8 @@ class Pipeline:
             ws = self.ws
         try:
             for msg in ws:
+                if self.ws is not ws:
+                    break
                 ev = json.loads(msg)
                 t = ev.get("type", "")
                 key, wire_id = ev.get("response_key"), ev.get("response_id")
@@ -993,11 +1012,12 @@ class Pipeline:
                     response = responses.setdefault(key, ResponseCaptions(source, key, passthrough=passthrough))
                     if t == "sermon.response.lineage":
                         by_wire_id[wire_id] = response
-                    elif (self.cfg["target"] == "en" and source is not None and not response.passthrough
+                    elif (source is not None and not response.passthrough
                           and not response.cancelled and ev["sequence"] not in response.sentences
                           and (sentence := (ev.get("text") or "").strip())):
                         response.sentences[ev["sequence"]] = sentence
-                        combined = " ".join(text for _, text in sorted(response.sentences.items()))
+                        separator = "" if self.cfg["target"] == "zh" else " "
+                        combined = separator.join(text for _, text in sorted(response.sentences.items()))
                         early_caption(response.id, source, sentence, combined)
                     continue
                 if t == "sermon.caption.revoked":
@@ -1018,8 +1038,13 @@ class Pipeline:
                             if not response.passthrough and not response.sentences:
                                 caption(response.final, response.source, line_id=response.id)
                                 trace.mark("serial_caption", response=response.id)
-                            say_at((at if at is not None else queued_bytes) + DELIVERY_LAG_MS * RATE * 2 // 1000,
-                                   "out", response.final, length / (RATE * 2), response.source, response.id)
+                            if at is None or not length:
+                                # A text-only response has no future audio position to reach.
+                                subtitle("out", response.final, reply_to=response.source,
+                                         line_id=response.id, text_only=True)
+                            else:
+                                say_at(at + DELIVERY_LAG_MS * RATE * 2 // 1000, "out", response.final,
+                                       length / (RATE * 2), response.source, response.id)
                         elif not response.cancelled:
                             response.revoke()
                     continue
@@ -1082,9 +1107,9 @@ class Pipeline:
                     heard = (ev.get("transcript") or "").strip()
                     item = ev.get("item_id")
                     # The cascade runs with reopening disabled. Similar words in different
-                    # input items are separate lines, even when a verse repeats a phrase.
-                    heard_id = subtitle("src", heard, exact_source=bool(item) and self.cfg["target"] == "en") or heard_id
+                    # input items are separate lines, even when a speaker repeats a phrase.
                     passthrough = bool(heard) and in_language(heard, self.cfg["target"])
+                    heard_id = subtitle("src", heard, exact_source=bool(item), passthrough=passthrough) or heard_id
                     if item is not None and heard:
                         sources[item] = (heard_id, passthrough)
                         if len(sources) > 256:
@@ -1307,13 +1332,17 @@ def pacer(stdin, stop=None):
     # pos walks through buf rather than reslicing it: buf now holds a whole turn, and
     # copying a quarter of a megabyte fifty times a second is not what this thread is for.
     silence, buf, pos = b"\0" * (BLOCK * 2), b"", 0
+    epoch = audio_epoch
     t0, n = time.monotonic(), 0
     starved = 0                   # blocks of silence written while a turn was still speaking
     while not (stop and stop.is_set()):
-        stranded = None
+        stranded, due, encoding = [], [], []
+        chunk = silence
         with audio_lock:
-            # The byte gap includes both the queue and the unread part of buf. Drop them
-            # with their bookings before a producer can append bytes beyond this boundary.
+            if epoch != audio_epoch:
+                epoch = audio_epoch
+                buf, pos, starved = b"", 0, 0
+            # Include unread bytes in the local buffer in the backlog limit.
             if queued_bytes - played_bytes > MAX_LAG_S * RATE * 2:
                 while not out_q.empty():
                     out_q.get_nowait()
@@ -1322,22 +1351,22 @@ def pacer(stdin, stop=None):
                 revoked_audio.clear()
                 audible_marks.clear()
                 stranded, booked[:] = booked[:], []
+                trace.mark("audio_backlog_drop")
+                print("!! backlog, dropping audio", flush=True)
             else:
-                while len(buf) - pos < BLOCK * 2 and not out_q.empty():
+                while len(buf) - pos < len(silence) and not out_q.empty():
                     buf, pos = buf[pos:] + out_q.get_nowait(), 0
-        if stranded is not None:
-            print("!! backlog, dropping audio", flush=True)
-            trace.mark("audio_backlog_drop")
-            for _, line in stranded:
-                publish_booking(line)
-        if len(buf) - pos >= BLOCK * 2:
-            chunk, pos, starved = buf[pos:pos + BLOCK * 2], pos + BLOCK * 2, 0
-            # Only translated audio moves the stream position; the silence between sentences
-            # is not something a subtitle can be booked against.
-            with audio_lock:
-                voice_before, stream_before = played_bytes, stream_pcm_bytes
+
+            voice_before, stream_before = played_bytes, stream_pcm_bytes
+            stream_pcm_bytes += len(silence)
+            if pos < len(buf):
+                # Emit the last partial block now. Only actual PCM advances the voice
+                # clock, while padding to 20 ms advances the continuous stream clock.
+                chunk = buf[pos:pos + len(silence)]
+                pos += len(chunk)
                 played_bytes += len(chunk)
-                stream_pcm_bytes += len(chunk)
+                chunk = chunk.ljust(len(silence), b"\0")
+                starved = 0
                 if revoked_audio:
                     for start, end in revoked_audio:
                         lo = max(start, voice_before) - voice_before
@@ -1348,30 +1377,25 @@ def pacer(stdin, stop=None):
                 due = [b for b in booked if b[0] <= played_bytes]
                 if due:
                     booked[:] = [b for b in booked if b[0] > played_bytes]
-                encoding = [(at, key) for at, key in audible_marks if at < played_bytes] if trace.ENABLED else ()
-                if encoding:
+                if trace.ENABLED:
+                    encoding = [(at, key) for at, key in audible_marks if at < played_bytes]
                     audible_marks[:] = [(at, key) for at, key in audible_marks if at >= played_bytes]
                     encoder_marks.extend(((stream_before + max(0, at - voice_before)) / (RATE * 2)
                                           * (BITRATE / 8), key) for at, key in encoding)
-            for _, key in encoding:
-                trace.mark("encoder_input", response=key)
-            for position, line in due:
-                # A booking can fall inside this 20 ms block. Preserve that position rather
-                # than quantising every pop-up to the end of the block.
-                voice_at = (stream_before + max(0, position - voice_before)) / (RATE * 2)
-                publish_booking(line, voice_at)
-        else:
-            chunk = silence
-            # The voice is generated ahead of being played, so an empty queue mid-turn means
-            # the generator fell behind the room: this silence lands inside a word. The
-            # operator's fix is the voice buffer, and they cannot reach for it if the only
-            # symptom is a voice that stutters once a session.
-            starved += stranded is None and speaking.is_set()
-            if starved == STARVED_BLOCKS:
-                ran_dry.set()
-                trace.mark("audio_underrun")
-            with audio_lock:
-                stream_pcm_bytes += len(chunk)
+            elif speaking.is_set() and not stranded:
+                starved += 1
+                if starved == STARVED_BLOCKS:
+                    ran_dry.set()
+                    trace.mark("audio_underrun")
+            else:
+                starved = 0
+        for _, line in stranded:
+            publish_booking(line, text_only=True)
+        for _, key in encoding:
+            trace.mark("encoder_input", response=key)
+        for position, line in due:
+            voice_at = (stream_before + max(0, position - voice_before)) / (RATE * 2)
+            publish_booking(line, voice_at)
         try:
             stdin.write(chunk)
             stdin.flush()
@@ -1424,7 +1448,8 @@ class AudioEncoder:
                     ["ffmpeg", "-loglevel", "error", "-f", "s16le", "-ar", str(RATE), "-ac", "1",
                      # The bit reservoir held back a third of a second of live speech.
                      "-i", "pipe:0", "-c:a", "libmp3lame", "-b:a", f"{BITRATE // 1000}k",
-                     "-reservoir", "0", "-f", "mp3", "pipe:1"],
+                     "-reservoir", "0", "-id3v2_version", "0", "-write_xing", "0",
+                     "-flush_packets", "1", "-f", "mp3", "pipe:1"],
                     stdin=subprocess.PIPE, stdout=subprocess.PIPE)
             except OSError as exc:
                 self._fail(f"cannot start the audio encoder: {exc}")
@@ -1518,7 +1543,7 @@ def heartbeat():
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
-    # One mp3 frame is 256 bytes, and Nagle holds a write that small until the last one is
+    # We write one small MP3 frame at a time. Nagle can hold it until the last one is
     # acknowledged -- a round trip of Wi-Fi added to every frame of a live stream, for
     # a saving of nothing. The base class has the switch; it is off by default.
     disable_nagle_algorithm = True
@@ -1589,25 +1614,33 @@ class Handler(BaseHTTPRequestHandler):
             return f"event: {name}\ndata: {json.dumps(data)}\n\n".encode()
         return item
 
-    def stream(self, fanout_, content_type, backlog=()):
+    def stream_events(self):
+        """Subscribe before taking the snapshot, including text still awaiting speech."""
+        self.connection.settimeout(SUBTITLE_WRITE_TIMEOUT_S)
         self.send_response(200)
-        for k, v in [("Content-Type", content_type), ("Cache-Control", "no-cache"),
-                     ("Connection", "close")]:
-            self.send_header(k, v)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Connection", "close")
         self.end_headers()
-        with fanout_.subscribe() as q:
+        evicted = threading.Event()
+        with contextlib.ExitStack() as stack:
+            with subtitle_lock:
+                q = stack.enter_context(events.subscribe(evicted=evicted))
+                backlog = [("status", pipeline.status())]
+                backlog.extend(("line", line) for line in recent)
+                backlog.extend(("caption-text", line) for line in early_recent.values())
             try:
                 for item in backlog:
                     self.wfile.write(self.frame(item))
-                while True:
+                while not evicted.is_set():
                     try:
-                        self.wfile.write(self.frame(q.get(timeout=15)))
+                        item = q.get(timeout=15)
                     except queue.Empty:
-                        # An SSE comment keeps a dozing phone's socket open. It must never go
-                        # down /stream.mp3, where those bytes land inside an audio frame.
-                        if content_type.startswith("text/"):
-                            self.wfile.write(b":\n\n")
-            except Exception:
+                        self.wfile.write(b":\n\n")
+                        continue
+                    if not evicted.is_set():
+                        self.wfile.write(self.frame(item))
+            except OSError:
                 pass
 
     def stream_audio(self, client, session):
@@ -1715,8 +1748,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_file("admin.html", "text/html; charset=utf-8", allow_framing=False)
         elif path == "/api/events":
             if self.console_authority():
-                self.stream(events, "text/event-stream",
-                            [("status", pipeline.status())] + [("line", l) for l in list(recent)])
+                self.stream_events()
         elif path == "/api/glossary":
             if self.console_authority():
                 self.send_json({"text": GLOSSARY_PATH.read_text()

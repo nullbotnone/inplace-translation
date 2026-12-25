@@ -166,13 +166,12 @@ sessions:
   There is no 简体/繁體 choice, because listeners are hearing audio and the distinction only
   exists in writing. It shows up in the subtitles, so request Traditional characters
   in the glossary with *Write all Chinese in Traditional characters (繁體).*
-- **Microphone** — pick the input from a list, and watch the level meter while someone talks
-  into it. This is the failure everyone hits, and the meter turns it into a five-second check
-  instead of a mystery. Switching device takes effect immediately. The list is read when the
-  page loads, so **Rescan devices** is there for a headset paired after that. Mics are
-  remembered by name, and one that is absent falls back to the system default rather than
-  failing — and if a mic disappears mid-session the bridge notices within a few seconds and
-  reopens it, rather than sitting there translating silence.
+- **Microphone** — choose the input and watch the meter while someone talks.
+  It shows the peak over approximately half a second. During pauses the console shows
+  **Listening**. After ten quiet seconds, it suggests checking the selected input if
+  someone is speaking. Switching inputs takes effect immediately. Use **Rescan devices**
+  for a headset paired after opening the console. The app remembers devices by name.
+  If a device disconnects the bridge tries to reopen it or use the system default.
 - **Listeners** — the QR code to hold up or print, and a count of how many phones are actually
   connected right now.
 - **Translation quality** — the engine, the language model, the voice, how much context to
@@ -238,13 +237,39 @@ transcripts matched. No voice setting changed; PCM timing variation is not a mea
 improvement. These loopback replays do not establish room acoustics, Wi-Fi, long uninterrupted
 speech, or iPhone and Android playback.
 
+### Testing the built app in both directions
+
+Quit the app after downloading Essentials. Run `python3 tests/benchmark_translation.py`
+from the project root on a Mac with the Samantha and Tingting voices. Add `--noise` to
+mix in repeatable white noise at a 15 dB signal-to-noise ratio. The test feeds six English
+and six Mandarin phrases through the microphone callback in real time, using the app's
+local models. It checks for key facts, missing or duplicate turns, differences between
+projector and final text, and audio underruns. Review the printed translations too.
+These short examples cannot establish general translation accuracy.
+
+On the same Mac with Qwen3 4B and Kokoro, a clean replay before and after switching to
+32 ms capture blocks and sending early translations to both displays gave these medians.
+Time starts at the last audible input sample. The measurements exclude model loading,
+UI rendering, projector reading time, network buffering and device playback.
+
+| Event at the bridge | Before | After |
+| --- | ---: | ---: |
+| First translation sent to the console | 766 ms | 527 ms |
+| First translation sent to the projector | 636 ms | 527 ms |
+| First audible synthesized samples received | 630 ms | 578.5 ms |
+
+All 12 clean phrases and their noisy versions passed the key fact checks and produced
+the same translations as the baseline. No audio underruns were detected. The slowest
+first console translation in the final clean run took 695 ms. Test with recordings
+from your own environment to assess accents, overlapping speech and room noise.
+
 ### Captions over the slides
 
 `/captions` shows translations in large white type on black. The local cascade sends committed
-English before voice synthesis, including when an earlier translation is still in the voice queue.
-Sentences in the same translation wait their turn. A displayed piece stays until five seconds on
-screen or 2.5 seconds after a newer translation arrives, whichever comes first. A newer translation
-drops only waiting pieces of older translations. The phone transcript keeps every line; with audio
+sentences in either language before voice synthesis, even if earlier speech is queued.
+Pieces of the same translation advance every five seconds. A new translation replaces
+waiting pieces once the current piece has appeared for 2.5 seconds. If that time has
+already elapsed it appears immediately. The phone transcript keeps every line. With audio
 on, new translations still follow the MP3 playhead.
 The projector clears after 20 seconds of silence. It starts empty, and stays empty after a reconnect, until
 the next sentence: earlier lines are never replayed onto the slides. Tick **Show original** to put the sentence it translates
@@ -419,22 +444,20 @@ All of this lives in the console; the notes below are why each one is there.
   A heard line also grows. Whisper does not transcribe a turn once: it transcribes what it
   has so far, then the whole thing again as the speaker keeps going, correcting earlier
   words on the way. Each pass arrives as a finished transcription of its own, so a single
-  sentence would fill the transcript four times over. For Chinese-to-English cascade
+  sentence would fill the transcript four times over. For both directions of cascade
   captions, each input item keeps its own heard-line ID so its translation cannot attach to
   a different turn. Other flows reuse the ID for recognisable revisions of the same turn.
 
-  Between the two, three dots pulse under the heard line: its translation is waiting for the
-  voice to reach it, which on a phone with a full buffer is a few seconds of a screen that
-  would otherwise look like it had stopped working. They show whenever the newest line is one
-  that was heard, so a sentence the translator answers with nothing — what it is told to do
-  when the speaker is already speaking the listeners' language — cannot leave them spinning
-  for the rest of the session.
+  Three dots pulse below the latest heard line while the phone waits for its translation.
+  When the speaker is already using the target language, the bridge marks the line
+  so the phone skips the waiting indicator.
 
   The phone holds each line until playback reaches the point where that line is audible.
   This is not inferred from packet arrival: the MP3 handler records the global CBR stream
   position of the first bytes sent to each audio connection and sends that origin privately
   to the matching subtitle connection. Each translated line carries its position on the
-  bridge's continuous PCM clock, including silence between turns. The difference maps it
+  bridge's continuous PCM clock, including silence between turns and a measured 69 ms
+  MP3 codec delay. Connections start on complete 216-byte frames. The difference maps it
   directly into `audio.currentTime`, so separate MP3/SSE network bursts, a rebuffer, catch-up
   playback, startup, and reconnects cannot move one line independently of its voice.
   If a subtitle reader falls behind enough to fill its queue, the bridge closes that

@@ -33,23 +33,24 @@
   const $ = (id) => document.getElementById(id), cap = $("cap");
   // Held, not looked up: floating moves them into the floating window's own document.
   const src = $("src"), out = $("out");
+  let originalText = "";
   // Remembered per browser, so the projector computer keeps its choice between sessions.
   try { $("showsrc").checked = localStorage.getItem("showsrc") === "1"; } catch {}
   $("showsrc").onchange = () => {
     try { localStorage.setItem("showsrc", $("showsrc").checked ? "1" : ""); } catch {}
-    if (!$("showsrc").checked) src.textContent = "";
+    src.textContent = $("showsrc").checked ? originalText : "";
     fit();
   };
   // Set from the console, which floats this page in a frame with no controls of its own.
   addEventListener("storage", (event) => {
     if (event.key !== "showsrc") return;
     $("showsrc").checked = event.newValue === "1";
-    if (!$("showsrc").checked) src.textContent = "";
+    src.textContent = $("showsrc").checked ? originalText : "";
     fit();
   });
   if (window.top !== window) $("bar").hidden = true;
-  // The room hears the speaker live, so captions do not wait for translated audio. A newer
-  // translation waits at most 2.5 seconds; pieces of a single translation can get five seconds each.
+  // Count reading time from when the current caption appeared. A translation
+  // arriving after a pause should be shown immediately.
   const CLEAR_AFTER_MS = 20000;
   let clearTimer;
   // The original is shown with its own translation, not as it is heard: by the time a
@@ -107,7 +108,7 @@
     heard.delete(line.id); heard.set(line.id, line.text);     // a re-transcription updates it
     if (heard.size > 20) heard.delete(heard.keys().next().value);
   } catch (error) { console.error("Bad subtitle event", error); } };
-  const PIECE_MS = 5000, LIVE_WAIT_MS = 2500;
+  const PIECE_MS = 5000, MIN_READ_MS = 2500;
   const queue = [];
   let showTimer, showAt, shownAt, shownId;
   const traceCaptions = /[?&]timings=1(?:&|$)/.test(location.search);
@@ -115,7 +116,8 @@
     showTimer = showAt = undefined;
     const piece = queue.shift();
     if (!piece) return;
-    src.textContent = $("showsrc").checked ? piece.src : "";
+    originalText = piece.src;
+    src.textContent = $("showsrc").checked ? originalText : "";
     out.textContent = piece.text;
     shownAt = performance.now();
     shownId = piece.line.id;
@@ -129,7 +131,7 @@
     } else clearTimer = setTimeout(clearCaption, CLEAR_AFTER_MS);
   };
   const clearCaption = () => {
-    src.textContent = out.textContent = "";
+    originalText = src.textContent = out.textContent = "";
     shownAt = shownId = undefined;
   };
   es.addEventListener("caption-revoked", (event) => { try {
@@ -147,9 +149,9 @@
     const line = JSON.parse(event.data);
     if (traceCaptions && line.id != null)
       console.info("latency " + JSON.stringify({stage: "projector_receipt", id: line.id, ms: performance.now()}));
-    const original = $("showsrc").checked ? heard.get(line.reply_to) ?? "" : "";
+    const original = heard.get(line.reply_to) ?? "";
     const shown = [src.textContent, out.textContent];
-    src.textContent = original;
+    src.textContent = $("showsrc").checked ? original : "";
     const parts = pieces(line.text);
     [src.textContent, out.textContent] = shown;
     const continuesShown = line.id != null && line.id === shownId;
@@ -158,11 +160,13 @@
     if (shownAt === undefined) show();
     else {
       const now = performance.now();
-      const deadline = Math.min(shownAt + PIECE_MS, continuesShown ? Infinity : now + LIVE_WAIT_MS,
-                                showAt ?? Infinity);
+      const deadline = Math.min(shownAt + (continuesShown ? PIECE_MS : MIN_READ_MS), showAt ?? Infinity);
       clearTimeout(showTimer);
-      showAt = deadline;
-      showTimer = setTimeout(show, Math.max(0, deadline - now));
+      if (now >= deadline) show();
+      else {
+        showAt = deadline;
+        showTimer = setTimeout(show, deadline - now);
+      }
     }
   } catch (error) { console.error("Bad caption event", error); } });
 

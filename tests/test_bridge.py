@@ -550,6 +550,8 @@ class FakeSD:
     @staticmethod
     def RawInputStream(**kw):
         FakeSD.opened = kw["device"]
+        FakeSD.callback = kw["callback"]
+        assert kw["blocksize"] == 512
         return type("S", (), {"start": lambda self: None, "close": lambda self: None,
                               "active": True})()
 
@@ -559,6 +561,15 @@ assert FakeSD.opened is None, f"opened {FakeSD.opened!r} instead of falling back
 p1.update({"device": "MacBook Pro Microphone"})
 p1.open_mic()
 assert FakeSD.opened == "MacBook Pro Microphone", f"opened {FakeSD.opened!r}"
+# A syllable can fall entirely between two UI heartbeats.
+p1.last_signal -= 11
+assert p1.status()["quiet_s"] >= 10
+FakeSD.callback(b"\x00\x40" * 512, 512, None, None)
+for _ in range(15):
+    FakeSD.callback(bytes(1024), 512, None, None)
+assert p1.status()["level"] == .5 and p1.status()["quiet_s"] == 0
+FakeSD.callback(bytes(1024), 512, None, None)
+assert p1.status()["level"] == 0
 del sys.modules["sounddevice"]
 p1.mic = None
 # Kokoro rather than the default engine: the voices below are its, and the engines have to
@@ -698,7 +709,7 @@ assert p3.mic is not stale, "a stream that stopped calling back was left in plac
 
 # a quiet room is not a dead mic: callbacks keep arriving, so nothing should be touched
 still = type("S", (), {"active": True, "start": lambda s: None, "close": lambda s: None})()
-p3.mic, p3.last_cb, p3.level = still, time.monotonic(), 0.0
+p3.mic, p3.last_cb = still, time.monotonic()
 p3.check_mic()
 assert p3.mic is still, "silence was mistaken for a dead microphone"
 
