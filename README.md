@@ -2,48 +2,54 @@
 
 Live English ↔ Chinese sermon translation over church Wi-Fi. One Apple Silicon Mac
 listens to the sound desk, translates locally, and sends synchronized voice and
-subtitles to visitors' phones. Listeners scan a QR code—there is no app, account,
-cloud service, or audio leaving the building.
+subtitles to visitors' phones. Listeners scan a QR code and use their phone browser.
+Speech stays on the local network.
 
 ## What you need
 
-- An Apple Silicon Mac with at least 16 GB of unified memory
-- macOS, Homebrew, and about 6 GB of free disk space
+- An Apple Silicon Mac with at least 16 GB of unified memory (macOS 27.2 or later for this build)
+- About 8 GB of free space for the app and default models
+- Internet access during the first setup and when choosing new models
 - A USB audio interface connected to the sound desk
-- Python 3.12 (Python 3.13 or newer is not supported by a required dependency)
 - Church Wi-Fi that the Mac and listeners' phones can both join
 
 Plug the Mac into power. A line feed from the sound desk will work much better than
 the built-in microphone.
 
-## Install
+## Install the Mac app
 
-Keep the project outside Documents, Desktop, and Downloads to avoid extra macOS
-permission prompts.
+Drag **In-place Translation.app** to Applications and open it. The app includes
+the operator console, Python runtimes, and FFmpeg. Choose a download on first launch.
 
-```bash
-brew install ffmpeg python@3.12
-cd ~
-git clone https://github.com/nullbotnone/inplace-translation
-cd inplace-translation
-python3.12 -m venv .venv
-source .venv/bin/activate
-pip install speech-to-speech==1.0.0 'misaki[zh]' segno piper-tts
-```
+- **Download Essentials** needs about 4 GB and covers English ↔ Chinese translation
+  with Whisper, Qwen3 4B, and all Kokoro voices. Other models download when selected.
+- **Download All Models** needs about 90 GB and also prepares Qwen3 8B, Qwen3.6 35B,
+  Omni, Qwen3-TTS, and every Piper voice for offline use.
 
-The first start downloads roughly 4 GB of local models. macOS will also ask Terminal
-for microphone access; allow it.
+The app checks existing caches and downloads missing files. You can cancel and retry.
+To change the selection later, choose **Translation → Choose Models on Next Launch**
+and reopen the app. Allow microphone and local network access when macOS asks.
+
+The app saves settings, glossary, caption certificate, and `sermon.log` under
+`~/Library/Application Support/In-place Translation/`. Use **Translation → Open Data
+Folder** to find them. To bring settings over from the Terminal version, quit both
+and copy `config.json` and `glossary.txt` there. The app reuses the standard model
+caches. Run one translator at a time on the Mac.
+
+To build the app from this repository, see the [Mac build instructions](macos/README.md).
+The [technical guide](TECHNICAL_GUIDE.md) covers the Terminal and launchd options.
 
 ## Use it on Sunday
 
 1. Connect the USB audio interface and join the church Wi-Fi.
-2. Double-click `Start Translation.command` in Finder.
-3. Wait for the operator console to open at <http://localhost:8000/admin>.
+2. Open **In-place Translation.app** in Finder.
+3. Wait for the console to report that translation is running.
 4. Choose the microphone, spoken language, listener language, model, and voice.
 5. Speak into the input and confirm that the level meter and live transcript move.
 6. Let listeners scan the QR code and press **Listen live** on their phones.
 
-Leave the Terminal window open. Closing it stops translation and releases the models.
+Keep the console open during the service. Closing its window or quitting the app
+stops translation and releases the models.
 
 ## What listeners receive
 
@@ -70,9 +76,10 @@ A newer translation replaces older waiting pieces, not the phone transcript. A d
 stays until five seconds on screen or 2.5 seconds after a newer translation arrives, whichever comes first.
 Drag the strip onto the projector screen and size it there.
 
-It needs Chrome or Edge. A separate presentation computer opens the `https://` caption
-address shown under the button and clicks past a certificate warning once; the
-[technical guide](TECHNICAL_GUIDE.md#captions-over-the-slides) has the steps.
+The Mac app has a floating captions window. On a separate presentation computer,
+use Chrome or Edge to open the `https://` caption
+address shown under the button. The [technical guide](TECHNICAL_GUIDE.md#captions-over-the-slides)
+covers the certificate prompt.
 
 ## Settings that matter most
 
@@ -115,6 +122,7 @@ console shows **Text only**, captions still work. Use **Restart** to retry the a
 ## Check the installation
 
 ```bash
+python3 tests/check_macos_app.py       # after building, replays speech in both directions
 python3.12 tests/check_launch_agent.py  # uses installed Homebrew FFmpeg; no agent or microphone
 python3 tests/test_bridge.py
 python3 tests/test_audio_backlog.py

@@ -18,12 +18,32 @@ from dataclasses import dataclass, field
 import latency_trace as trace
 
 HERE = Path(__file__).resolve().parent
+DATA_DIR = Path(os.environ.get("INPLACE_DATA_DIR", HERE))
+BUNDLED = (HERE / "runtime").is_dir()
+if BUNDLED:
+    import certifi
+    import site
+
+    # eSpeak falls back to its build machine's path when the data path exceeds
+    # its native buffer. Give each voice engine a short alias even in a deep bundle.
+    speech_data = tempfile.TemporaryDirectory(prefix="voices-")
+    for package in ("espeakng_loader", "piper"):
+        alias = Path(speech_data.name) / package
+        alias.symlink_to(Path(site.getsitepackages()[0]) / package, target_is_directory=True)
+
+    os.environ.update(
+        PATH=f"{HERE}/runtime/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+        SSL_CERT_FILE=certifi.where(),
+        NUMBA_CACHE_DIR=str(DATA_DIR / "cache/numba"),
+        PYTHONPATH=str(DATA_DIR / "english-3.8.0"),
+    )
+
 S2S_PORT, HTTP_PORT = 8765, 8000
 # The floating caption window needs a secure origin, and over the LAN only HTTPS is one: the
 # chrome://flags exception makes the page secure, yet Chrome still shuts the window at once.
 # Phones stay on plain HTTP, so the listener QR code never meets a certificate warning.
 CAPTION_PORT = 8443
-TLS_DIR = HERE / "tls"
+TLS_DIR = DATA_DIR / "tls"
 RATE, BLOCK = 16000, 320          # 20 ms of s16le mono
 MAX_LAG_S = 20                    # translation backlog before we start dropping
 STARVED_BLOCKS = 5                # 100 ms of silence inside a turn before we say so
@@ -49,7 +69,7 @@ SUBTITLE_WRITE_TIMEOUT_S = 5
 PCM_SPEECH_FLOOR = 128            # ignore digital silence at the head and tail of TTS output
 OMNI_PORT = 8770                  # the audio-in model's own OpenAI server
 OMNI_MODEL = "mlx-community/Qwen3-Omni-30B-A3B-Instruct-8bit"
-OMNI_PYTHON = HERE / ".venv-omni/bin/python"   # mlx-vlm needs its own venv; see README
+OMNI_PYTHON = HERE / ("omni/bin/python" if BUNDLED else ".venv-omni/bin/python")
 _OMNI_PROXY_KEY = secrets.token_urlsafe(32)
 MIC_DEAD_S = 3                    # no callback for this long means the input is gone
 LOAD_TIMEOUT_S = 3600             # the port stays shut until the models are downloaded, and
@@ -59,8 +79,8 @@ LOAD_TIMEOUT_S = 3600             # the port stays shut until the models are dow
 # run_pipeline.py is the `speech-to-speech serve` command with one patch applied; see there.
 LAUNCH = [sys.executable, str(HERE / "run_pipeline.py"), "serve"]
 
-CONFIG_PATH = HERE / "config.json"
-GLOSSARY_PATH = HERE / "glossary.txt"
+CONFIG_PATH = DATA_DIR / "config.json"
+GLOSSARY_PATH = DATA_DIR / "glossary.txt"
 
 # Voices, by the engine that speaks them and the language they speak. A voice is tied to its
 # language either way: a Kokoro name starts with the phonemiser that has to be loaded with it
@@ -702,6 +722,8 @@ class Pipeline:
         try:
             if cancelled.is_set():
                 return
+            if BUNDLED and not self._prepare_models(cancelled):
+                return
             if self.cfg["engine"] == "omni" and not self._wait_for_server(
                     cancelled, "omni", OMNI_PORT, "an audio model", self._launch_omni,
                     lambda: "loading the audio model (38.8 GB)"):
@@ -735,6 +757,35 @@ class Pipeline:
                     self.stop()
                     self._set("error", str(exc))
 
+    def _prepare_models(self, cancelled):
+        # Own the downloader like the pipeline so Stop, Restart and Quit can cancel it.
+        with self.lock:
+            if cancelled.is_set():
+                return False
+            cfg = self.cfg.copy()
+            model = OMNI_MODEL if cfg["engine"] == "omni" else cfg["model"]
+            self._set("starting", "Checking local models…")
+            child = subprocess.Popen(
+                [sys.executable, "-u", str(HERE / "model_setup.py"), model, cfg["tts"], cfg["voice"]],
+                cwd=DATA_DIR, stdout=subprocess.PIPE, text=True)
+            self.proc = child
+        with child.stdout:
+            for line in child.stdout:
+                if line.startswith("status:"):
+                    with self.lock:
+                        if not cancelled.is_set():
+                            self._set("starting", line.removeprefix("status:").strip())
+                else:
+                    print(line, end="", flush=True)
+        result = child.wait()
+        with self.lock:
+            if cancelled.is_set():
+                return False
+            self.proc = None
+            if result:
+                raise RuntimeError(f"{self.detail} failed. Check your connection and free space, then restart. See Show Log for details.")
+        return True
+
     def _wait_for_server(self, cancelled, slot, port, service, launch, loading):
         ready = port_open(port)
         with self.lock:
@@ -763,6 +814,8 @@ class Pipeline:
             return "loading the voice"
         # Whisper, the 4B translator and Kokoro, which is the whole of the default stack:
         # the voice is the small one of the three, at about a third of a gigabyte.
+        if BUNDLED:
+            return "loading models"
         size = "37.7 GB" if "35B" in self.cfg["model"] else "4 GB"
         return f"loading models (first run downloads ~{size})"
 
@@ -775,19 +828,27 @@ class Pipeline:
         return subprocess.Popen([str(OMNI_PYTHON), "-m", "mlx_vlm.server",
                                  "--model", OMNI_MODEL, "--host", "127.0.0.1",
                                  "--port", str(OMNI_PORT)],
-                                cwd=HERE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                                cwd=DATA_DIR, env=self._model_environment(),
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    @staticmethod
+    def _model_environment():
+        return dict(os.environ, HF_HUB_OFFLINE="1") if BUNDLED else None
 
     def _launch_pipeline(self):
         cfg = self.cfg.copy()
-        env = None
+        env = self._model_environment()
+        if BUNDLED:
+            provider = "piper" if cfg["tts"] == "piper" else "espeakng_loader"
+            env["ESPEAK_DATA_PATH"] = str(Path(speech_data.name) / provider)
         if cfg["engine"] == "omni":
             # The pinned client takes its bearer from the environment if no CLI key is given.
             # Only this child needs the per-bridge key, and its request must stay on loopback.
-            env = dict(os.environ, OPENAI_API_KEY=_OMNI_PROXY_KEY)
+            env = dict(env or os.environ, OPENAI_API_KEY=_OMNI_PROXY_KEY)
             no_proxy = env.get("no_proxy") or env.get("NO_PROXY")
             env["no_proxy"] = env["NO_PROXY"] = (
                 f"{no_proxy},127.0.0.1" if no_proxy else "127.0.0.1")
-        return subprocess.Popen(self._command(cfg), cwd=HERE, env=env)
+        return subprocess.Popen(self._command(cfg), cwd=DATA_DIR, env=env)
 
     def _command(self, cfg=None):
         c = self.cfg if cfg is None else cfg
@@ -1941,6 +2002,8 @@ def main():
         threading.Thread(target=heartbeat, daemon=True).start()
         if not args.no_start:
             pipeline.start()
+        if BUNDLED and (marker := os.environ.pop("INPLACE_READY_FILE", None)):
+            Path(marker).touch()
         server.serve_forever()
     except (KeyboardInterrupt, SystemExit):
         pass

@@ -16,3 +16,6 @@ config.json
 
 # This Mac's caption certificate and its private key.
 tls/
+
+# Local macOS bundle and compiler cache
+/build/
