@@ -7,7 +7,7 @@ an operator console at http://localhost:8000/admin
 
     python3 bridge.py
 """
-import argparse, array, base64, contextlib, json, os, queue, re, secrets, signal, socket, subprocess, sys, tempfile, threading, time
+import argparse, array, base64, contextlib, importlib.util, json, os, queue, re, secrets, signal, socket, subprocess, sys, tempfile, threading, time
 import urllib.error, urllib.parse, urllib.request
 from collections import deque
 from difflib import SequenceMatcher
@@ -19,23 +19,43 @@ import latency_trace as trace
 
 HERE = Path(__file__).resolve().parent
 DATA_DIR = Path(os.environ.get("INPLACE_DATA_DIR", HERE))
-BUNDLED = (HERE / "runtime").is_dir()
+_APP_CONTENTS = HERE.parent if HERE.name == "Resources" else None
+_FRAMEWORKS = _APP_CONTENTS / "Frameworks" if _APP_CONTENTS else None
+RUNTIME_DIR = (
+    (_FRAMEWORKS / "runtime")
+    if (_FRAMEWORKS and (_FRAMEWORKS / "runtime").is_dir())
+    else (HERE / "runtime")
+)
+OMNI_DIR = (
+    (_FRAMEWORKS / "omni")
+    if (_FRAMEWORKS and (_FRAMEWORKS / "omni").is_dir())
+    else (HERE / "omni")
+)
+HELPERS_DIR = (_APP_CONTENTS / "Helpers") if _APP_CONTENTS else None
+BUNDLED = RUNTIME_DIR.is_dir()
+HAS_PIPER = importlib.util.find_spec("piper") is not None
+speech_data = None
 if BUNDLED:
     import certifi
     import site
 
     # eSpeak falls back to its build machine's path when the data path exceeds
-    # its native buffer. Give each voice engine a short alias even in a deep bundle.
-    speech_data = tempfile.TemporaryDirectory(prefix="voices-")
-    for package in ("espeakng_loader", "piper"):
-        alias = Path(speech_data.name) / package
-        alias.symlink_to(Path(site.getsitepackages()[0]) / package, target_is_directory=True)
+    # its native buffer. Give each installed voice engine a short alias.
+    _site = Path(site.getsitepackages()[0])
+    _espeak_pkgs = [p for p in ("espeakng_loader", "piper") if (_site / p).is_dir()]
+    if _espeak_pkgs:
+        speech_data = tempfile.TemporaryDirectory(prefix="voices-")
+        for package in _espeak_pkgs:
+            alias = Path(speech_data.name) / package
+            alias.symlink_to(_site / package, target_is_directory=True)
 
+    _bin_dirs = [str(RUNTIME_DIR / "bin")]
+    if HELPERS_DIR and HELPERS_DIR.is_dir():
+        _bin_dirs.insert(0, str(HELPERS_DIR))
     os.environ.update(
-        PATH=f"{HERE}/runtime/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+        PATH=":".join(_bin_dirs + ["/usr/bin", "/bin", "/usr/sbin", "/sbin"]),
         SSL_CERT_FILE=certifi.where(),
         NUMBA_CACHE_DIR=str(DATA_DIR / "cache/numba"),
-        PYTHONPATH=str(DATA_DIR / "english-3.8.0"),
     )
 
 S2S_PORT, HTTP_PORT = 8765, 8000
@@ -67,7 +87,7 @@ SUBTITLE_WRITE_TIMEOUT_S = 5
 PCM_SPEECH_FLOOR = 128            # ignore digital silence at the head and tail of TTS output
 OMNI_PORT = 8770                  # the audio-in model's own OpenAI server
 OMNI_MODEL = "mlx-community/Qwen3-Omni-30B-A3B-Instruct-8bit"
-OMNI_PYTHON = HERE / ("omni/bin/python" if BUNDLED else ".venv-omni/bin/python")
+OMNI_PYTHON = (OMNI_DIR / "bin/python") if BUNDLED else (HERE / ".venv-omni/bin/python")
 _OMNI_PROXY_KEY = secrets.token_urlsafe(32)
 MIC_DEAD_S = 3                    # no callback for this long means the input is gone
 LOAD_TIMEOUT_S = 3600             # the port stays shut until the models are downloaded, and
@@ -151,7 +171,7 @@ assert all(DEFAULT_VOICE[engine][lang] in offered
 # The console posts these, and a hand-edited config.json can hold anything. An unknown
 # value here would reach a CLI flag or a dict lookup, so reject it at the door.
 CHOICES = {"source": set(SPOKEN), "target": set(TARGETS),
-           "tts": {"qwen3", "kokoro", "piper"},
+           "tts": {"qwen3", "kokoro"} | ({"piper"} if HAS_PIPER else set()),
            "voice": {v for langs in VOICES.values() for names in langs.values() for v in names},
            "engine": {"cascade", "omni"}}
 BOUNDS = {"chat_size": (0, 8), "min_silence_ms": (32, 2000), "lead_ms": (200, 8000)}
@@ -654,6 +674,7 @@ class Pipeline:
             state, detail = "degraded", issue
         return {"state": state, "detail": detail, "config": cfg,
                 "config_warning": config_warning,
+                "tts_engines": sorted(CHOICES["tts"]),
                 "listeners": audio.count(), "level": round(max(tuple(self.mic_peaks), default=0.0), 3),
                 "quiet_s": int(time.monotonic() - self.last_signal) if self.mic else 0,
                 "stoppable": self.stoppable(),
@@ -807,9 +828,11 @@ class Pipeline:
     def _launch_pipeline(self):
         cfg = self.cfg.copy()
         env = self._model_environment()
-        if BUNDLED:
+        if BUNDLED and speech_data is not None:
             provider = "piper" if cfg["tts"] == "piper" else "espeakng_loader"
-            env["ESPEAK_DATA_PATH"] = str(Path(speech_data.name) / provider)
+            candidate = Path(speech_data.name) / provider
+            if candidate.exists():
+                env["ESPEAK_DATA_PATH"] = str(candidate)
         if cfg["engine"] == "omni":
             # The pinned client takes its bearer from the environment if no CLI key is given.
             # Only this child needs the per-bridge key, and its request must stay on loopback.
@@ -1422,6 +1445,23 @@ def pacer(stdin, stop=None):
             time.sleep(max(0, -behind))
 
 
+def encoder_command():
+    """Prefer the bundled LGPL libmp3lame helper; fall back to FFmpeg in Terminal mode."""
+    for candidate in (
+        HELPERS_DIR / "inplace-mp3" if HELPERS_DIR else None,
+        RUNTIME_DIR / "bin/inplace-mp3",
+    ):
+        if candidate and candidate.is_file():
+            return [str(candidate), "--rate", str(RATE), "--bitrate", str(BITRATE // 1000)]
+    return [
+        "ffmpeg", "-loglevel", "error", "-f", "s16le", "-ar", str(RATE), "-ac", "1",
+        # The bit reservoir held back a third of a second of live speech.
+        "-i", "pipe:0", "-c:a", "libmp3lame", "-b:a", f"{BITRATE // 1000}k",
+        "-reservoir", "0", "-id3v2_version", "0", "-write_xing", "0",
+        "-flush_packets", "1", "-f", "mp3", "pipe:1",
+    ]
+
+
 class AudioEncoder:
     def __init__(self):
         self.lock = threading.Lock()
@@ -1456,11 +1496,7 @@ class AudioEncoder:
                 ran_dry.clear()
             try:
                 self.proc = subprocess.Popen(
-                    ["ffmpeg", "-loglevel", "error", "-f", "s16le", "-ar", str(RATE), "-ac", "1",
-                     # The bit reservoir held back a third of a second of live speech.
-                     "-i", "pipe:0", "-c:a", "libmp3lame", "-b:a", f"{BITRATE // 1000}k",
-                     "-reservoir", "0", "-id3v2_version", "0", "-write_xing", "0",
-                     "-flush_packets", "1", "-f", "mp3", "pipe:1"],
+                    encoder_command(),
                     stdin=subprocess.PIPE, stdout=subprocess.PIPE)
             except OSError as exc:
                 self._fail(f"cannot start the audio encoder: {exc}")

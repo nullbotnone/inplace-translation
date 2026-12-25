@@ -40,9 +40,12 @@ upstream has to know about it. piper_handler.py says why it is worth having.
 # candidate list for detection (--languages en,zh), delete this file and go back to calling
 # `speech-to-speech` directly from bridge.py.
 """
-import re, sys, types, unicodedata, zlib
+import os, re, sys, types, unicodedata, zlib
 from dataclasses import dataclass, field
+from pathlib import Path
 
+import spacy
+import torch
 from speech_to_speech.arguments_classes.module_arguments import ModuleArguments
 from speech_to_speech.backend_registry import TTS_BACKENDS, BackendSpec, _simple_handler_factory
 from speech_to_speech.STT.base_stt_handler import BaseSTTHandler
@@ -162,6 +165,60 @@ def should_reopen_current_turn(self, audio_start_ms):
 VADHandler._should_reopen_current_turn = should_reopen_current_turn
 
 
+# Fifth patch, for Mac App Store Guideline 2.5.2 compliance: load verified local Silero VAD
+# weights and spaCy pronunciation data directly instead of executing downloaded Python code
+# via torch.hub or PYTHONPATH.
+_DATA_DIR = Path(os.environ["INPLACE_DATA_DIR"]) if "INPLACE_DATA_DIR" in os.environ else None
+
+
+def _english_data_dir():
+    if _DATA_DIR is None:
+        return None
+    root = _DATA_DIR / "english-3.8.0"
+    for candidate in (root, root / "en_core_web_sm/en_core_web_sm-3.8.0"):
+        if (candidate / "config.cfg").is_file():
+            return candidate
+    return None
+
+
+_torch_hub_load = torch.hub.load
+
+
+def _load_silero_or_hub(repo_or_dir, model, *args, **kwargs):
+    if _DATA_DIR is not None and model == "silero_vad" and "silero-vad" in str(repo_or_dir):
+        vad_file = _DATA_DIR / "silero_vad.jit"
+        if vad_file.is_file():
+            torch.set_grad_enabled(False)
+            loaded = torch.jit.load(str(vad_file), map_location=torch.device("cpu"))
+            loaded.eval()
+            return loaded, None
+    return _torch_hub_load(repo_or_dir, model, *args, **kwargs)
+
+
+torch.hub.load = _load_silero_or_hub
+
+_spacy_is_package = spacy.util.is_package
+_spacy_load = spacy.load
+
+
+def _is_package_or_data(name):
+    if name == "en_core_web_sm" and _english_data_dir() is not None:
+        return True
+    return _spacy_is_package(name)
+
+
+def _load_spacy_or_data(name, *args, **kwargs):
+    if name == "en_core_web_sm":
+        data_dir = _english_data_dir()
+        if data_dir is not None:
+            return _spacy_load(data_dir, *args, **kwargs)
+    return _spacy_load(name, *args, **kwargs)
+
+
+spacy.util.is_package = _is_package_or_data
+spacy.load = _load_spacy_or_data
+
+
 @dataclass
 class PiperTTSHandlerArguments:
     """What --tts piper accepts. Named like every other backend's flags, since the parser
@@ -180,14 +237,15 @@ class PiperTTSHandlerArguments:
         default="", metadata={"help": "Where voices are kept. Default is ~/.cache/piper-voices."})
 
 
-TTS_BACKENDS["piper"] = BackendSpec(
-    "piper", "tts", PiperTTSHandlerArguments,
-    # piper_handler.py sits next to this file, which is the script, so it is importable by
-    # bare name from inside the pipeline.
-    _simple_handler_factory("piper_handler", "PiperTTSHandler",
-                            setup_should_listen=True, context_kwargs=True),
-    config_prefix="piper",
-)
+if (Path(__file__).resolve().parent / "piper_handler.py").is_file():
+    TTS_BACKENDS["piper"] = BackendSpec(
+        "piper", "tts", PiperTTSHandlerArguments,
+        # piper_handler.py sits next to this file, which is the script, so it is importable by
+        # bare name from inside the pipeline.
+        _simple_handler_factory("piper_handler", "PiperTTSHandler",
+                                setup_should_listen=True, context_kwargs=True),
+        config_prefix="piper",
+    )
 # --tts is checked against a tuple of the names that existed when the arguments module was
 # imported, which was before the line above. Hand it the registry as it stands now.
 _tts_field = ModuleArguments.__dataclass_fields__["tts"]

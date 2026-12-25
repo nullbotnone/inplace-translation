@@ -642,6 +642,15 @@ function paint() {
   $("swap").disabled = dead || omni || state === "starting" || s.config.source === "auto"
     || s.config.source === s.config.target;
 
+  // Hide voice engines unavailable in this build (e.g. Piper is excluded in the GPL-free Mac App Store app).
+  if (Array.isArray(s.tts_engines)) {
+    const allowed = new Set(s.tts_engines);
+    for (const opt of $("tts").options) {
+      const ok = allowed.has(opt.value);
+      opt.hidden = !ok;
+      opt.disabled = !ok;
+    }
+  }
   // A voice speaks one language and belongs to one engine, so the list follows both. An
   // engine or language bridge.py grew but this table did not is a missing dropdown, not a
   // blank page; Qwen3-TTS has one voice of its own and is empty here on purpose.

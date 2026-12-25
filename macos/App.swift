@@ -22,10 +22,8 @@ final class CaptionSurface: NSView {
         webView.frame = bounds
         webView.autoresizingMask = [.width, .height]
         webView.underPageBackgroundColor = .clear
-        // Some versions of WebKit paint a solid canvas behind transparent HTML.
-        if webView.responds(to: NSSelectorFromString("setDrawsBackground:")) {
-            webView.setValue(false, forKey: "drawsBackground")
-        }
+        webView.wantsLayer = true
+        webView.layer?.backgroundColor = NSColor.clear.cgColor
         addSubview(webView)
 
         dismiss.title = ""
@@ -104,13 +102,15 @@ final class CaptionSurface: NSView {
 final class TranslationApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate {
     private let files = FileManager.default
     private let baseURL = URL(string: "http://127.0.0.1:8000")!
+    private let helpURL = URL(string: "https://slashai.app/inplace-translation/")!
+    private let privacyURL = URL(string: "https://slashai.app/inplace-translation/privacy.html")!
     private let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1120, height: 780),
                                   styleMask: [.titled, .closable, .resizable, .miniaturizable],
                                   backing: .buffered, defer: false)
     private let console = WKWebView()
     private let message = NSTextField(wrappingLabelWithString: "")
     private let dataDirectory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("In-place Translation", isDirectory: true)
+        .appendingPathComponent("InplaceTranslation", isDirectory: true)
     private var logURL: URL { dataDirectory.appendingPathComponent("translation.log") }
     private var captionWindow: NSWindow?
     private var service: Process?
@@ -120,77 +120,188 @@ final class TranslationApp: NSObject, NSApplicationDelegate, NSWindowDelegate, W
     private var preparing = false
     private var preparedThisLaunch = false
     private var cancelled = false
+    private var clearingModels = false
     private let chooseNextLaunch = NSMenuItem(title: "Choose Models on Next Launch",
                                               action: #selector(toggleSetup), keyEquivalent: "")
     private let ready = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        setupMenus()
+        window.title = "InplaceTranslation"
+        window.minSize = NSSize(width: 620, height: 460)
+        window.delegate = self
+        window.center()
+        NSApp.activate(ignoringOtherApps: true)
+        console.uiDelegate = self
+        chooseNextLaunch.state = UserDefaults.standard.bool(forKey: "modelsReady") ? .off : .on
+        start()
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag {
+            window.makeKeyAndOrderFront(nil)
+        }
+        return true
+    }
+
+    private func setupMenus() {
         let menu = NSMenu()
+
         let appMenu = NSMenu()
-        appMenu.addItem(withTitle: "Quit In-place Translation", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(withTitle: "About InplaceTranslation",
+                        action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "Hide InplaceTranslation",
+                        action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        let hideOthers = appMenu.addItem(withTitle: "Hide Others",
+                                         action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
+        hideOthers.keyEquivalentModifierMask = [.command, .option]
+        appMenu.addItem(withTitle: "Show All",
+                        action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "Quit InplaceTranslation",
+                        action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         menu.addItem(withTitle: appMenu.title, action: nil, keyEquivalent: "").submenu = appMenu
+
         let translation = NSMenu(title: "Translation")
         chooseNextLaunch.target = self
         translation.addItem(chooseNextLaunch)
         translation.addItem(.separator())
         translation.addItem(withTitle: "Show Log", action: #selector(showLog), keyEquivalent: "l").target = self
         translation.addItem(withTitle: "Open Data Folder", action: #selector(showFolder), keyEquivalent: "").target = self
+        translation.addItem(.separator())
+        translation.addItem(withTitle: "Clear Downloaded Models…",
+                            action: #selector(clearDownloadedModels), keyEquivalent: "").target = self
         menu.addItem(withTitle: translation.title, action: nil, keyEquivalent: "").submenu = translation
+
         let edit = NSMenu(title: "Edit")
-        for (name, key) in [("Undo","z"), ("Cut","x"), ("Copy","c"), ("Paste","v"), ("Select All","a")] {
-            edit.addItem(withTitle: name, action: NSSelectorFromString(name == "Select All" ? "selectAll:" : name.lowercased() + ":"), keyEquivalent: key)
+        for (name, key) in [("Undo", "z"), ("Cut", "x"), ("Copy", "c"), ("Paste", "v"), ("Select All", "a")] {
+            edit.addItem(withTitle: name,
+                         action: NSSelectorFromString(name == "Select All" ? "selectAll:" : name.lowercased() + ":"),
+                         keyEquivalent: key)
         }
         menu.addItem(withTitle: edit.title, action: nil, keyEquivalent: "").submenu = edit
+
         let windows = NSMenu(title: "Window")
         windows.addItem(withTitle: "Close Window", action: #selector(closeActiveWindow), keyEquivalent: "w").target = self
         windows.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        windows.addItem(withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+        windows.addItem(.separator())
+        windows.addItem(withTitle: "Bring All to Front",
+                        action: #selector(NSApplication.arrangeInFront(_:)), keyEquivalent: "")
         menu.addItem(withTitle: windows.title, action: nil, keyEquivalent: "").submenu = windows
+
+        let help = NSMenu(title: "Help")
+        help.addItem(withTitle: "InplaceTranslation Guide", action: #selector(openHelp), keyEquivalent: "?").target = self
+        help.addItem(withTitle: "Privacy Policy", action: #selector(openPrivacyPolicy), keyEquivalent: "").target = self
+        menu.addItem(withTitle: help.title, action: nil, keyEquivalent: "").submenu = help
+
         NSApp.mainMenu = menu
         NSApp.windowsMenu = windows
-        window.title = "In-place Translation"
-        window.minSize = NSSize(width: 620, height: 460)
-        window.delegate = self
-        window.center()
-        NSApp.activate(ignoringOtherApps: true)
-        console.uiDelegate = self
-        start()
+        NSApp.helpMenu = help
     }
 
-    private func status(_ text: String, recover: Bool = false) {
+    private func makeIconView() -> NSImageView {
+        let icon = NSImageView(image: NSApp.applicationIconImage)
+        icon.imageScaling = .scaleProportionallyUpOrDown
+        icon.widthAnchor.constraint(equalToConstant: 96).isActive = true
+        icon.heightAnchor.constraint(equalToConstant: 96).isActive = true
+        return icon
+    }
+
+    private func showCentered(_ views: [NSView]) {
         window.makeKeyAndOrderFront(nil)
+        let stack = NSStackView(views: views)
+        stack.orientation = .vertical
+        stack.alignment = .centerX
+        stack.spacing = 16
+        let view = NSView()
+        window.contentView = view
+        view.addSubview(stack)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            stack.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            stack.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+        ])
+    }
+
+    private func showModelSetup() {
+        let heading = NSTextField(labelWithString: "Download Translation Models")
+        heading.font = .systemFont(ofSize: 20, weight: .semibold)
+        heading.alignment = .center
+
+        let detail = NSTextField(wrappingLabelWithString: """
+        All speech recognition, translation, and voice synthesis run locally on this Mac.
+
+        • Essentials (~4 GB): Live English ↔ Chinese translation with Whisper, Qwen3 4B, and all Kokoro voices. Additional models can be downloaded later when selected.
+        • Full Set (~90 GB): Also includes Qwen3 8B, Qwen3.6 35B, Qwen3-Omni, and Qwen3-TTS for full offline use.
+        """)
+        detail.alignment = .left
+        detail.preferredMaxLayoutWidth = 500
+        detail.textColor = .secondaryLabelColor
+
+        let essentials = NSButton(title: "Download Essentials (~4 GB)",
+                                  target: self, action: #selector(downloadEssentials))
+        essentials.bezelStyle = .rounded
+        essentials.keyEquivalent = "\r"
+
+        let all = NSButton(title: "Download All Models (~90 GB)",
+                           target: self, action: #selector(downloadAll))
+        all.bezelStyle = .rounded
+
+        let buttons = NSStackView(views: [essentials, all])
+        buttons.orientation = .horizontal
+        buttons.spacing = 12
+
+        showCentered([makeIconView(), heading, detail, buttons])
+    }
+
+    private func status(_ text: String, recover: Bool = false, busy: Bool = false) {
         message.stringValue = text
         message.alignment = .center
         message.preferredMaxLayoutWidth = 500
+
+        var views: [NSView] = [makeIconView(), message]
+        if busy {
+            let spinner = NSProgressIndicator()
+            spinner.style = .spinning
+            spinner.controlSize = .small
+            spinner.startAnimation(nil)
+            views.append(spinner)
+        }
         let retry = NSButton(title: "Try Again", target: self, action: #selector(start))
         let logButton = NSButton(title: "Show Log", target: self, action: #selector(showLog))
         let cancel = NSButton(title: "Cancel Download", target: self, action: #selector(cancelDownload))
         let buttons = NSStackView(views: preparing && !recover ? [cancel] : [retry, logButton])
         buttons.isHidden = !recover && !preparing
         logButton.isHidden = !files.fileExists(atPath: logURL.path)
-        let icon = NSImageView(image: NSApp.applicationIconImage)
-        icon.imageScaling = .scaleProportionallyUpOrDown
-        icon.widthAnchor.constraint(equalToConstant: 96).isActive = true
-        icon.heightAnchor.constraint(equalToConstant: 96).isActive = true
-        let stack = NSStackView(views: [icon, message, buttons])
-        stack.orientation = .vertical
-        stack.spacing = 16
-        let view = NSView()
-        window.contentView = view
-        view.addSubview(stack)
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([stack.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-                                     stack.centerYAnchor.constraint(equalTo: view.centerYAnchor)])
+        views.append(buttons)
+
+        showCentered(views)
     }
 
     @objc private func closeActiveWindow() {
         NSApp.keyWindow?.performClose(nil)
     }
 
+    @objc private func openHelp() {
+        NSWorkspace.shared.open(helpURL)
+    }
+
+    @objc private func openPrivacyPolicy() {
+        NSWorkspace.shared.open(privacyURL)
+    }
+
     @objc private func showLog() {
-        NSWorkspace.shared.open(logURL)
+        if files.fileExists(atPath: logURL.path) {
+            NSWorkspace.shared.open(logURL)
+        } else {
+            showFolder()
+        }
     }
 
     @objc private func showFolder() {
+        try? files.createDirectory(at: dataDirectory, withIntermediateDirectories: true)
         NSWorkspace.shared.open(dataDirectory)
     }
 
@@ -204,43 +315,86 @@ final class TranslationApp: NSObject, NSApplicationDelegate, NSWindowDelegate, W
         service?.terminate()
     }
 
-    private func chooseModels() -> String? {
-        let alert = NSAlert()
-        alert.messageText = "Download translation models"
-        alert.informativeText = """
-        The essentials (4 GB) support live English ↔ Chinese translation and all Kokoro voices. Other models download when selected.
+    @objc private func downloadEssentials() {
+        beginDownload("--default")
+    }
 
-        The full set (about 90 GB) also includes the 8B and 35B translators, Omni, Qwen3-TTS and all Piper voices. Existing downloads are reused.
+    @objc private func downloadAll() {
+        beginDownload("--all")
+    }
+
+    private func beginDownload(_ selection: String) {
+        guard service == nil else { return }
+        preparing = true
+        cancelled = false
+        status("Checking local models…", busy: true)
+        launch(script: "model_setup.py", arguments: [selection])
+    }
+
+    @objc private func clearDownloadedModels() {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Clear downloaded models?"
+        alert.informativeText = """
+        This removes downloaded speech, translation, and voice models from this app's local storage so you can free disk space or re-download them cleanly. Your settings and glossary are kept.
         """
-        alert.addButton(withTitle: "Download Essentials")
-        alert.addButton(withTitle: "Download All Models")
-        alert.addButton(withTitle: "Quit")
-        switch alert.runModal() {
-        case .alertFirstButtonReturn: return "--default"
-        case .alertSecondButtonReturn: return "--all"
-        default: return nil
+        alert.addButton(withTitle: "Clear Models")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+
+        UserDefaults.standard.set(false, forKey: "modelsReady")
+        preparedThisLaunch = false
+        chooseNextLaunch.state = .on
+        if let service, service.isRunning {
+            clearingModels = true
+            captionWindow?.close()
+            console.loadHTMLString("", baseURL: nil)
+            status("Stopping translation service…", busy: true)
+            service.terminate()
+            return
         }
+        removeModelCaches()
+        showModelSetup()
+    }
+
+    private func removeModelCaches() {
+        let home = files.homeDirectoryForCurrentUser
+        let paths = [
+            home.appendingPathComponent(".cache/huggingface"),
+            home.appendingPathComponent(".cache/piper-voices"),
+            home.appendingPathComponent(".cache/torch"),
+            home.appendingPathComponent("nltk_data"),
+            dataDirectory.appendingPathComponent("english-3.8.0"),
+            dataDirectory.appendingPathComponent("silero_vad.jit"),
+            dataDirectory.appendingPathComponent("cache"),
+        ]
+        for path in paths {
+            try? files.removeItem(at: path)
+        }
+    }
+
+    private func bundledPythonURL() -> URL {
+        if let frameworks = Bundle.main.privateFrameworksURL {
+            let candidate = frameworks.appendingPathComponent("runtime/bin/python")
+            if files.isExecutableFile(atPath: candidate.path) {
+                return candidate
+            }
+        }
+        return Bundle.main.resourceURL!.appendingPathComponent("runtime/bin/python")
     }
 
     @objc private func start() {
         guard service == nil else { return }
         let noStart = CommandLine.arguments.contains("--no-start")
         if !preparedThisLaunch && !UserDefaults.standard.bool(forKey: "modelsReady") {
-            guard let selection = chooseModels() else {
-                NSApp.terminate(nil)
-                return
-            }
-            preparing = true
-            cancelled = false
-            status("Checking local models…")
-            launch(script: "model_setup.py", arguments: [selection])
+            showModelSetup()
             return
         }
         preparedThisLaunch = true
         if !noStart {
             switch AVCaptureDevice.authorizationStatus(for: .audio) {
             case .notDetermined:
-                status("Allow microphone access to translate speech from the selected input.")
+                status("Allow microphone access to translate speech from the selected input.", busy: true)
                 AVCaptureDevice.requestAccess(for: .audio) { _ in
                     DispatchQueue.main.async { self.start() }
                 }
@@ -248,18 +402,18 @@ final class TranslationApp: NSObject, NSApplicationDelegate, NSWindowDelegate, W
             case .authorized:
                 break
             default:
-                status("Allow In-place Translation in System Settings → Privacy & Security → Microphone, then try again.", recover: true)
+                status("Allow InplaceTranslation in System Settings → Privacy & Security → Microphone, then try again.", recover: true)
                 return
             }
         }
-        status("Starting the translation console…")
+        status("Starting the translation console…", busy: true)
         launch(script: "bridge.py", arguments: noStart ? ["--no-start"] : [])
     }
 
     private func launch(script: String, arguments: [String]) {
         let resources = Bundle.main.resourceURL!
         let child = Process()
-        child.executableURL = resources.appendingPathComponent("runtime/bin/python")
+        child.executableURL = bundledPythonURL()
         child.currentDirectoryURL = dataDirectory
         child.arguments = ["-B", "-s", resources.appendingPathComponent(script).path] + arguments
         // Launching from a developer shell must behave just like launching from Finder.
@@ -331,6 +485,11 @@ final class TranslationApp: NSObject, NSApplicationDelegate, NSWindowDelegate, W
         activity = nil
         if quitting {
             NSApp.reply(toApplicationShouldTerminate: true)
+        } else if clearingModels {
+            clearingModels = false
+            preparing = false
+            removeModelCaches()
+            showModelSetup()
         } else if preparing {
             preparing = false
             if process.terminationStatus == 0 && !cancelled {
@@ -341,7 +500,7 @@ final class TranslationApp: NSObject, NSApplicationDelegate, NSWindowDelegate, W
                 chooseNextLaunch.state = .off
                 start()
             } else if cancelled {
-                start()
+                showModelSetup()
             } else {
                 status("Download failed. Check the internet connection and available disk space. Retry to reuse completed files.", recover: true)
             }

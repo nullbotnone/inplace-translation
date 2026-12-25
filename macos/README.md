@@ -5,7 +5,7 @@ create the two environments below. The audio-in engine uses a different MLX vers
 Skip those installation steps if both environments already have the packages.
 
 ```bash
-brew install python@3.12 python@3.14 ffmpeg
+brew install python@3.12 python@3.14 lame
 python3.12 -m venv .venv
 .venv/bin/python -m pip install speech-to-speech==1.0.0 'misaki[en,zh]' segno piper-tts
 python3.14 -m venv .venv-omni
@@ -13,7 +13,11 @@ python3.14 -m venv .venv-omni
 .venv/bin/python macos/build.py
 ```
 
-The build creates `build/In-place Translation.app` and verifies its ad hoc signature.
+The build creates `build/InplaceTranslation.app` with App Sandbox entitlements,
+an LGPL `libmp3lame` audio encoder (`Contents/Helpers/inplace-mp3`), and signed
+nested binaries. For Mac App Store signing and `.pkg` packaging, see
+[APP_STORE.md](APP_STORE.md) and [package_mas.sh](package_mas.sh).
+
 Copy just that bundle to the destination Mac. The build prints the minimum macOS
 version required by its native libraries. This build requires macOS 27.2 or newer.
 

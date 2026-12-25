@@ -40,6 +40,48 @@ class ModelSetupTests(unittest.TestCase):
                 voices = {v for group in bridge.VOICES["piper"].values() for v in group}
                 self.assertEqual({c.args[0] for c in piper.call_args_list}, voices if everything else set())
 
+    def test_no_executable_code_patterns(self):
+        self.assertNotIn("*.py", setup.PATTERNS)
+
+    def test_english_model_skips_python_files(self):
+        import hashlib
+        import io
+        import zipfile
+
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr("en_core_web_sm/__init__.py", "print('should not be extracted')")
+            zf.writestr("en_core_web_sm/en_core_web_sm-3.8.0/config.cfg", "[nlp]\nlang = 'en'\n")
+            zf.writestr("en_core_web_sm/en_core_web_sm-3.8.0/meta.json", "{}")
+            zf.writestr("en_core_web_sm/en_core_web_sm-3.8.0/evil.py", "raise RuntimeError()")
+        payload = buf.getvalue()
+        digest = hashlib.sha256(payload).hexdigest()
+
+        class FakeResponse:
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def read(self): return payload
+
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.dict("os.environ", {"INPLACE_DATA_DIR": tmp}), \
+                patch.object(setup.urllib.request, "urlopen", return_value=FakeResponse()):
+            # Temporarily match the fake zip digest in english_model via hashlib patch.
+            real_sha = hashlib.sha256
+            def fake_sha(data):
+                h = real_sha(data)
+                if data == payload:
+                    class Match:
+                        def hexdigest(self):
+                            return "1932429db727d4bff3deed6b34cfc05df17794f4a52eeb26cf8928f7c1a0fb85"
+                    return Match()
+                return h
+            with patch.object(setup.hashlib, "sha256", side_effect=fake_sha):
+                setup.english_model()
+            out = Path(tmp) / "english-3.8.0"
+            self.assertTrue((out / "config.cfg").is_file())
+            self.assertTrue((out / "meta.json").is_file())
+            self.assertEqual(list(out.rglob("*.py")), [])
+
     def test_interrupted_snapshot(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)

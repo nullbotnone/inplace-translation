@@ -16,7 +16,7 @@ from types import SimpleNamespace
 import urllib.request
 from http.server import ThreadingHTTPServer
 
-APP = Path(__file__).resolve().parents[1] / "build/In-place Translation.app"
+APP = Path(__file__).resolve().parents[1] / "build/InplaceTranslation.app"
 
 
 class Recording:
@@ -87,7 +87,9 @@ def replay(source, target, fixture):
 def check():
     assert bridge.BUNDLED and Path(sys.executable).is_relative_to(resources)
     assert not bridge.port_open(bridge.S2S_PORT), "Stop the running translator before this test"
-    assert "ffmpeg version" in subprocess.check_output(["ffmpeg", "-version"], text=True)
+    encoder = bridge.encoder_command()
+    assert Path(encoder[0]).name == "inplace-mp3" and Path(encoder[0]).is_file(), encoder
+    assert "LAME" in subprocess.check_output([encoder[0], "--version"], text=True)
     web = resources / "web"
     for asset in ("caption-style.css", "caption-style.js", "glossaries.json"):
         assert (web / asset).read_bytes() == (APP.parents[1] / "web" / asset).read_bytes()
@@ -117,22 +119,47 @@ def check():
 if __name__ == "__main__":
     if len(sys.argv) == 1:
         with tempfile.TemporaryDirectory(prefix="Translation test ") as tmp:
+            # Verify the built app's real signature and App Sandbox entitlements first.
+            subprocess.run(["codesign", "--verify", "--deep", "--strict", APP], check=True)
+            app_ent = subprocess.check_output(["codesign", "-d", "--entitlements", ":-", APP],
+                                              stderr=subprocess.DEVNULL, text=True)
+            assert "com.apple.security.app-sandbox" in app_ent, "App Sandbox entitlement missing"
+            helper_ent = subprocess.check_output(
+                ["codesign", "-d", "--entitlements", ":-", APP / "Contents/Helpers/inplace-mp3"],
+                stderr=subprocess.DEVNULL, text=True)
+            assert "com.apple.security.inherit" in helper_ent, "Helper inherit entitlement missing"
+
             # Relocate the signed bundle. APFS clones avoid copying the full runtime.
             app = Path(tmp) / APP.name
             subprocess.run(["cp", "-cR", APP, app], check=True)
-            resources = app / "Contents/Resources"
+            contents = app / "Contents"
+            resources = contents / "Resources"
             weights = {".safetensors", ".onnx", ".gguf", ".pt", ".ckpt", ".mlmodel"}
-            for path in resources.rglob("*"):
+            for path in contents.rglob("*"):
                 assert path.suffix not in weights and path.name not in {
-                    "lingua", "lac_small", "en_core_web_sm"}, f"Bundled model found: {path}"
+                    "lingua", "lac_small", "en_core_web_sm", "ffmpeg",
+                    "espeakng_loader", "phonemizer", "piper", "piper_handler.py", "cv2",
+                }, f"Unexpected bundled file: {path}"
+                assert not path.name.startswith(("libx264", "libx265", "libespeak")), (
+                    f"GPL library found in bundle: {path}"
+                )
+            assert (resources / "Assets.car").is_file(), "Assets.car missing (actool)"
+            assert (contents / "Helpers/inplace-mp3").is_file(), "LGPL mp3 helper missing"
+            # Direct CLI execution of helpers with com.apple.security.inherit aborts outside
+            # a sandboxed parent app. Strip entitlements on the disposable test copy only.
+            for helper in (contents / "Helpers/inplace-mp3",
+                           resources / "runtime/bin/python",
+                           resources / "omni/bin/python"):
+                subprocess.run(["codesign", "--force", "--sign", "-", helper], check=True)
             env = dict(os.environ, INPLACE_DATA_DIR=tmp, PATH="/usr/bin:/bin",
                        PYTHONNOUSERSITE="1", PYTHONDONTWRITEBYTECODE="1", PYTHONUNBUFFERED="1")
             subprocess.run([resources / "runtime/bin/python", "-Bs", resources / "model_setup.py", "--default"],
                            env=env, cwd=tmp, check=True)
+            assert (Path(tmp) / "silero_vad.jit").is_file(), "Verified Silero VAD data missing"
+            assert not list((Path(tmp) / "english-3.8.0").rglob("*.py")), "Downloaded .py code found"
             env["HF_HUB_OFFLINE"] = "1"
             subprocess.run([resources / "runtime/bin/python", "-IB", Path(__file__).resolve(), resources],
                            env=env, cwd=tmp, check=True)
-            subprocess.run(["codesign", "--verify", "--strict", app], check=True)
     else:
         resources = Path(sys.argv[1])
         sys.path.insert(0, str(resources))

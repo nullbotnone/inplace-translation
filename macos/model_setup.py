@@ -1,5 +1,6 @@
 """Prepare the selected models in the user's caches before opening the microphone."""
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -60,16 +61,29 @@ def download(repo, required, patterns):
         raise RuntimeError(f"Incomplete download for {repo}")
 
 
+def _data_dir():
+    return Path(os.environ.get("INPLACE_DATA_DIR", Path.home() / "Library/Application Support/InplaceTranslation"))
+
+
+def _has_english_data(folder):
+    return (
+        (folder / "config.cfg").is_file()
+        or (folder / "en_core_web_sm/en_core_web_sm-3.8.0/config.cfg").is_file()
+    )
+
+
 def english_model():
     # Misaki's automatic installer uses pip and would modify the signed runtime.
-    # Install the data-only spaCy wheel in Application Support instead.
-    folder = Path(os.environ["INPLACE_DATA_DIR"]) / "english-3.8.0"
-    if folder.is_dir():
+    # Extract only the non-executable spaCy data files (no .py code) into Application Support.
+    folder = _data_dir() / "english-3.8.0"
+    if _has_english_data(folder):
         return
     status("Downloading English pronunciation data")
     url = ("https://github.com/explosion/spacy-models/releases/download/"
            "en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl")
     digest = "1932429db727d4bff3deed6b34cfc05df17794f4a52eeb26cf8928f7c1a0fb85"
+    prefix = "en_core_web_sm/en_core_web_sm-3.8.0/"
+    folder.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=folder.parent) as tmp:
         wheel = Path(tmp) / "model.whl"
         with urllib.request.urlopen(url, timeout=60) as response:
@@ -77,13 +91,55 @@ def english_model():
         if hashlib.sha256(data).hexdigest() != digest:
             raise ValueError("English pronunciation data failed verification")
         wheel.write_bytes(data)
+        target = Path(tmp) / "data"
+        target.mkdir()
         with zipfile.ZipFile(wheel) as archive:
-            archive.extractall(Path(tmp) / "package")
-        (Path(tmp) / "package").rename(folder)
+            for member in archive.infolist():
+                if member.is_dir() or not member.filename.startswith(prefix):
+                    continue
+                rel = Path(member.filename[len(prefix):])
+                if rel.is_absolute() or ".." in rel.parts or rel.suffix in (".py", ".pyc", ".so", ".dylib"):
+                    continue
+                dest = target / rel
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_bytes(archive.read(member))
+        if not (target / "config.cfg").is_file():
+            raise ValueError("English pronunciation data archive is missing config.cfg")
+        if folder.exists():
+            import shutil
+            shutil.rmtree(folder)
+        target.rename(folder)
 
 
+# Never download executable Python files from remote model repositories (App Store Guideline 2.5.2).
 PATTERNS = ["*.json", "*.txt", "*.jinja", "*.safetensors", "*.model", "*.tiktoken",
-            "*.yaml", "*.npz", "*.pth", "*.py", "*.jsonl"]
+            "*.yaml", "*.npz", "*.pth", "*.jsonl"]
+
+SILERO_VAD_URL = "https://github.com/snakers4/silero-vad/raw/v6.2.1/src/silero_vad/data/silero_vad.jit"
+SILERO_VAD_SHA256 = "e1122837f4154c511485fe0b9c64455f7b929c96fbb8d79fbdb336383ebd3720"
+
+
+def silero_vad_model():
+    """Prepare the verified Silero VAD TorchScript weights without downloading remote Python code."""
+    dest = _data_dir() / "silero_vad.jit"
+    if dest.is_file() and hashlib.sha256(dest.read_bytes()).hexdigest() == SILERO_VAD_SHA256:
+        return
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    legacy = Path.home() / ".cache/torch/hub/snakers4_silero-vad_master/src/silero_vad/data/silero_vad.jit"
+    if legacy.is_file():
+        data = legacy.read_bytes()
+        if hashlib.sha256(data).hexdigest() == SILERO_VAD_SHA256:
+            dest.write_bytes(data)
+            return
+    status("Downloading Silero voice activity detector")
+    with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
+        with urllib.request.urlopen(SILERO_VAD_URL, timeout=60) as response:
+            data = response.read()
+        if hashlib.sha256(data).hexdigest() != SILERO_VAD_SHA256:
+            raise ValueError("Silero VAD model failed verification")
+        staged = Path(tmp) / "silero_vad.jit"
+        staged.write_bytes(data)
+        staged.replace(dest)
 
 
 def speech_recognition():
@@ -139,17 +195,16 @@ def prepare(model, tts, voice):
 
 
 def language_data():
-    # Use the same caches and versions as speech-to-speech.
+    # Prepare speech detection weights and NLTK language data without executing remote code.
     status("Checking speech detection and language data")
     import nltk
-    import torch
     for group, name in (("tokenizers", "punkt_tab"), ("taggers", "averaged_perceptron_tagger_eng")):
         try:
             nltk.data.find(f"{group}/{name}")
         except LookupError:
             status(f"Downloading {name}")
             nltk.download(name, quiet=True, raise_on_error=True)
-    torch.hub.load("snakers4/silero-vad:master", "silero_vad", trust_repo=True, skip_validation=True)
+    silero_vad_model()
 
 
 def first_launch(everything):
@@ -162,9 +217,10 @@ def first_launch(everything):
     kokoro(VOICES["kokoro"]["en"] + VOICES["kokoro"]["zh"])
     if everything:
         status("Checking additional voices and translation models")
-        for voices in VOICES["piper"].values():
-            for voice in voices:
-                piper_voice(voice)
+        if importlib.util.find_spec("piper") is not None:
+            for voices in VOICES["piper"].values():
+                for voice in voices:
+                    piper_voice(voice)
         qwen_voice()
         translator("mlx-community/Qwen3-8B-4bit")
         translator("mlx-community/Qwen3.6-35B-A3B-8bit")
