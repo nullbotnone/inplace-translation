@@ -3,52 +3,83 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/app-icon.png" type="image/png">
+<link rel="stylesheet" href="/caption-style.css">
 <title>Captions / 字幕</title>
 <style>
-  html,body{margin:0;height:100%;overflow:hidden;background:#000;color:#fff;color-scheme:dark}
-  /* fit() sets the size from the window, so resizing the floating window is the font-size control */
-  #cap{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:center;align-items:center;
+  html,body{margin:0;height:100%;overflow:hidden;background:transparent;color:#fff;color-scheme:dark}
+  html:not(.native){background:#000}
+  #cap{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:center;
        padding:3vh 3vw;overflow:hidden;text-align:center;text-wrap:balance;overflow-wrap:anywhere;
        font:700 min(22vh,6vw)/1.2 system-ui,"PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif;
-       text-shadow:0 2px 6px #000}
+       text-shadow:0 2px 6px #0007}
+  .native #cap{border-radius:12px;padding-inline:max(3vw,36px)}
+  #cap>div{flex:none}
   #src{font-size:.5em;font-weight:500;color:#bbb}
   #bar{position:fixed;z-index:1;top:1rem;left:1rem;right:1rem;display:flex;flex-wrap:wrap;gap:1rem;align-items:center;
        font:15px/1.4 system-ui,sans-serif;color:#aaa}
   #bar[hidden]{display:none}
+  #bar details{cursor:pointer}
+  #appearance{position:absolute;top:100%;left:0;right:0;max-width:55rem;padding:1rem;background:#112121;
+    border:1px solid #ffffff35;border-radius:.8rem;max-height:65vh;overflow:auto}
+  #appearance button,#appearance select{padding:.5rem;border:1px solid #ffffff35;border-radius:.45rem;
+    color:#fff;background:#203235;font:inherit;cursor:pointer}
   #float{padding:.6rem 1.2rem;border:0;border-radius:999px;background:#9fb8d4;color:#08151c;
          font:700 1rem system-ui,sans-serif;cursor:pointer;white-space:nowrap}
   #float:disabled{opacity:.4;cursor:default}
-  label{display:flex;gap:.4rem;align-items:center;white-space:nowrap;cursor:pointer}
+  #bar>label{display:flex;gap:.4rem;align-items:center;white-space:nowrap;cursor:pointer}
 </style>
 </head>
 <body>
-<div id="bar">
+<div id="bar" hidden>
   <button id="float">Float captions · 悬浮字幕</button>
   <label><input type="checkbox" id="showsrc"> Show original · 显示原文</label>
+  <details><summary>Appearance · 字幕样式</summary><div id="appearance"></div></details>
   <span id="hint">Opens an always-on-top window you can drag over the slideshow. · 打开置顶窗口，拖到幻灯片上。</span>
 </div>
 <div id="cap"><div id="src"></div><div id="out"></div></div>
+<script src="/caption-style.js"></script>
 <script>
   const $ = (id) => document.getElementById(id), cap = $("cap");
   // Held, not looked up: floating moves them into the floating window's own document.
   const src = $("src"), out = $("out");
   let originalText = "";
+  let style = CaptionStyle.read(), editor;
+  CaptionStyle.apply(cap, src, style);
+  if (window.nativeCaptions) document.documentElement.classList.add("native");
   // Remembered per browser, so the projector computer keeps its choice between sessions.
   try { $("showsrc").checked = localStorage.getItem("showsrc") === "1"; } catch {}
+  const refreshOriginal = () => {
+    src.textContent = $("showsrc").checked ? originalText : "";
+    editor?.sample($("showsrc").checked, "en");
+    fit();
+  };
   $("showsrc").onchange = () => {
     try { localStorage.setItem("showsrc", $("showsrc").checked ? "1" : ""); } catch {}
-    src.textContent = $("showsrc").checked ? originalText : "";
+    refreshOriginal();
+  };
+  const refreshStyle = (value) => {
+    style = value;
+    CaptionStyle.apply(cap, src, value);
     fit();
   };
   // Set from the console, which floats this page in a frame with no controls of its own.
   addEventListener("storage", (event) => {
-    if (event.key !== "showsrc") return;
-    $("showsrc").checked = event.newValue === "1";
-    src.textContent = $("showsrc").checked ? originalText : "";
-    fit();
+    if (event.key === "showsrc") {
+      $("showsrc").checked = event.newValue === "1";
+      refreshOriginal();
+    } else if (event.key === CaptionStyle.key) {
+      editor?.sync();
+      refreshStyle(CaptionStyle.read());
+    }
   });
-  if (window.top !== window) $("bar").hidden = true;
+  if (!window.nativeCaptions && window.top === window) {
+    $("bar").hidden = false;
+    const locale = navigator.language.toLowerCase();
+    const lang = !locale.startsWith("zh") ? "en" : /tw|hk|mo|hant/.test(locale) ? "tw" : "zh";
+    editor = CaptionStyle.editor($("appearance"), lang, refreshStyle);
+    editor.sample($("showsrc").checked, "en");
+  }
   // Count reading time from when the current caption appeared. A translation
   // arriving after a pause should be shown immediately.
   const CLEAR_AFTER_MS = 20000;
@@ -63,7 +94,7 @@
   // original) shrinks, rather than losing its beginning off the top. Heights are summed from
   // the children: overflow above a centred flex box never shows up in scrollHeight.
   const room = () => cap.clientHeight - parseFloat(getComputedStyle(cap).paddingTop) * 2;
-  const steady = () => room() / ($("showsrc").checked ? 3 : 2.4);
+  const steady = () => room() / ($("showsrc").checked ? 3 : 2.4) * style.size / 100;
   const fits = () => src.offsetHeight + out.offsetHeight <= room();
   const fit = () => {
     let lo = 10, hi = steady();
@@ -78,7 +109,14 @@
   // punctuation when one falls in its second half. Measured in place; the caller restores.
   const BREAK = /[\s,.;:!?，。；：！？、）)]/;
   const pieces = (text) => {
-    cap.style.fontSize = `${steady()}px`;
+    // A long original must leave space for at least one translated line. Otherwise
+    // a large font or a narrow window can split the translation into single letters.
+    let size = steady();
+    cap.style.fontSize = size + "px";
+    while (size > 10 && src.offsetHeight + size * 1.2 > room()) {
+      size *= .9;
+      cap.style.fontSize = size + "px";
+    }
     const parts = [];
     while (text) {
       out.textContent = text;
@@ -150,10 +188,10 @@
     if (traceCaptions && line.id != null)
       console.info("latency " + JSON.stringify({stage: "projector_receipt", id: line.id, ms: performance.now()}));
     const original = heard.get(line.reply_to) ?? "";
-    const shown = [src.textContent, out.textContent];
+    const shown = [src.textContent, out.textContent, cap.style.fontSize];
     src.textContent = $("showsrc").checked ? original : "";
     const parts = pieces(line.text);
-    [src.textContent, out.textContent] = shown;
+    [src.textContent, out.textContent, cap.style.fontSize] = shown;
     const continuesShown = line.id != null && line.id === shownId;
     if (line.id == null || queue[0]?.line.id !== line.id) queue.length = 0;
     queue.push(...parts.map((text) => ({ line, src: original, text })));
@@ -195,12 +233,12 @@
       width: screen.availWidth, height: 180, preferInitialWindowPlacement: true });
     pip.document.head.append(document.querySelector("style").cloneNode(true));
     pip.document.body.append(cap);
-    $("bar").hidden = true;
+    $("float").disabled = true; // appearance stays editable in the original tab
     fit();   // the size set for the tab would overflow a 180px strip until the next line
     pip.addEventListener("resize", fit);
     const opened = Date.now();
     pip.addEventListener("pagehide", () => {
-      document.body.append(cap); $("bar").hidden = false; fit();
+      document.body.append(cap); $("float").disabled = false; fit();
       // Shut by Chrome, not by a person: what it does on a page allowed through chrome://flags.
       if (Date.now() - opened < 1000) useHttps();
     });

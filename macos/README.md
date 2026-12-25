@@ -37,11 +37,12 @@ With the app closed, run `python3 tests/check_macos_app.py` to test a relocated
 copy with recorded speech. It checks for bundled weights, runs first-launch setup
 for the default models, uses the bundled
 runtime and a local listener, checks translated captions and audio in both
-directions, and verifies the signature afterward.
+directions with the Software & AI glossary, and verifies the signature afterward.
 
 ## Icon
 
 The build generates the Finder and Dock sizes from [AppIcon.png](AppIcon.png).
+The console, listener page and browser tabs use the same 128-pixel icon from that set.
 The original was created with the built-in ImageGen tool using this prompt.
 
 > An elegant, minimal macOS app icon for live speech translation. One dark midnight teal squircle with smooth continuous rounded corners, floating on a transparent square canvas with equal 9% transparent margins. Straight-on, centered. Two offset overlapping, beautifully simple rounded speech bubbles, a cool glacier blue one behind at upper left, warm porcelain ivory in front at lower right, tails facing opposite sides. In the ivory bubble a tiny bold voice waveform of exactly five thick vertical midnight teal strokes with round caps, short-tall-tallest-medium-short. Crisp iconic silhouettes. Very subtle dimensionality of layered satin enamel, soft top-edge glint, delicate contact shadow, rich restrained color, legible at 32px. No text, letters, arrows, borders, badges, extra decorations or surrounding scene. A single square 1024x1024 app asset.

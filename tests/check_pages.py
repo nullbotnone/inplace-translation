@@ -148,9 +148,13 @@ if shutil.which("node"):
 else:
     print("note: node not found, skipped the page runtime checks")
 
-# the served copy and the site's copy are the same mark; nothing keeps them in step but this
-assert (WEB / "favicon.svg").read_bytes() == (ROOT / "docs" / "favicon.svg").read_bytes(), \
-    "favicon.svg and docs/favicon.svg have drifted apart"
+# All in-app artwork comes from the macOS icon, including the web listener.
+for page in (admin, listener, captions):
+    assert 'rel="icon" href="/app-icon.png"' in page
+for page in (admin, listener):
+    assert 'class="mark" src="/app-icon.png"' in page
+for page in (admin, captions):
+    assert 'src="/caption-style.js"' in page and 'href="/caption-style.css"' in page
 
 print(f"ok: console {n_admin} labels + {len(keys['en'])} runtime strings x3 langs, "
       f"{n_tokens} themed tokens; landing page {n_page} labels")

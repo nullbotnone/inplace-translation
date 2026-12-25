@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#071013">
-<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/app-icon.png" type="image/png">
 <title>In-place Translation / 实时翻译</title>
 <style>
   :root{color-scheme:dark;--bg:#071013;--surface:#0b181b;--surface-2:#112326;--ink:#f5efe2;
@@ -19,7 +19,7 @@
   header{position:fixed;z-index:10;inset:0 0 auto;border-bottom:1px solid var(--line);
          background:#071013e8;box-shadow:0 10px 30px #0003;backdrop-filter:blur(16px)}
   .topbar{min-height:4.35rem;display:flex;align-items:center;gap:.8rem}
-  .mark{width:2rem;height:2rem;flex:0 0 auto;border-radius:.5rem;display:block;box-shadow:0 8px 24px var(--shadow)}
+  .mark{width:2.5rem;height:2.5rem;flex:0 0 auto;display:block}
   .brand{min-width:0;line-height:1.2}.brand strong{display:block;font-size:.96rem;letter-spacing:-.01em}
   .brand span{display:block;margin-top:.2rem;color:var(--dim);font-size:.72rem}
   .connection{margin-left:auto;display:inline-flex;align-items:center;gap:.45rem;padding:.32rem .7rem;
@@ -79,7 +79,7 @@
 </head>
 <body>
 <header><div class="shell topbar">
-  <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#071013"/><path d="M6 10a4 4 0 0 1 4-4h12a4 4 0 0 1 4 4v7a4 4 0 0 1-4 4h-8l-5 5v-5h-1a2 2 0 0 1-2-2z" fill="#f1eadb"/><rect x="10" y="10" width="12" height="2.6" rx="1.3" fill="#071013"/><rect x="10" y="14.8" width="7.5" height="2.6" rx="1.3" fill="#8fa7c2"/></svg>
+  <img class="mark" src="/app-icon.png" alt="">
   <div class="brand"><strong>Live Translation · 实时翻译</strong><span>Audio & captions · 语音与字幕</span></div>
   <span class="connection" id="connection" data-state="connecting" role="status" aria-live="polite"><i aria-hidden="true"></i><span id="connectionText">Connecting · 连接中</span></span>
 </div></header>

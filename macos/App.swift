@@ -2,6 +2,104 @@ import AppKit
 import AVFoundation
 import WebKit
 
+// A titleless window still needs a key equivalent for Close Window and a drag surface.
+@MainActor
+final class CaptionWindow: NSWindow {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+    override func performClose(_ sender: Any?) { close() }
+    override func cancelOperation(_ sender: Any?) { close() }
+}
+
+@MainActor
+final class CaptionSurface: NSView {
+    private let dismiss = NSButton()
+    private var resizeStart: (point: NSPoint, frame: NSRect)?
+    private let edge: CGFloat = 6
+
+    init(webView: WKWebView, size: NSSize) {
+        super.init(frame: NSRect(origin: .zero, size: size))
+        webView.frame = bounds
+        webView.autoresizingMask = [.width, .height]
+        webView.underPageBackgroundColor = .clear
+        // Some versions of WebKit paint a solid canvas behind transparent HTML.
+        if webView.responds(to: NSSelectorFromString("setDrawsBackground:")) {
+            webView.setValue(false, forKey: "drawsBackground")
+        }
+        addSubview(webView)
+
+        dismiss.title = ""
+        dismiss.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: "Close captions")
+        dismiss.setAccessibilityLabel("Close captions")
+        dismiss.contentTintColor = .white
+        dismiss.isBordered = false
+        dismiss.wantsLayer = true
+        dismiss.layer?.cornerRadius = 13
+        dismiss.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.72).cgColor
+        dismiss.layer?.borderColor = NSColor.white.withAlphaComponent(0.4).cgColor
+        dismiss.layer?.borderWidth = 1
+        dismiss.frame = NSRect(x: size.width - 34, y: size.height - 34, width: 26, height: 26)
+        dismiss.autoresizingMask = [.minXMargin, .minYMargin]
+        dismiss.target = self
+        dismiss.action = #selector(closeCaptions)
+        dismiss.isHidden = true
+        addSubview(dismiss)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.inVisibleRect, .activeAlways,
+            .mouseEnteredAndExited], owner: self, userInfo: nil))
+    }
+
+    required init?(coder: NSCoder) { nil }
+    @objc private func closeCaptions() { window?.close() }
+    override func mouseEntered(with event: NSEvent) { dismiss.isHidden = false }
+    override func mouseExited(with event: NSEvent) { dismiss.isHidden = true }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let hit = super.hitTest(point) else { return nil }
+        return hit === dismiss || hit.isDescendant(of: dismiss) ? dismiss : self
+    }
+
+    // There is no title bar to drag. Keep a small inset around the text for
+    // resizing, even where AppKit treats a borderless window as all background.
+    override func resetCursorRects() {
+        for x in [bounds.minX, bounds.maxX - edge] {
+            addCursorRect(NSRect(x: x, y: 0, width: edge, height: bounds.height), cursor: .resizeLeftRight)
+        }
+        for y in [bounds.minY, bounds.maxY - edge] {
+            addCursorRect(NSRect(x: 0, y: y, width: bounds.width, height: edge), cursor: .resizeUpDown)
+        }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard let window else { return }
+        let point = event.locationInWindow
+        if bounds.insetBy(dx: edge, dy: edge).contains(point) {
+            window.performDrag(with: event)
+        } else {
+            resizeStart = (point, window.frame)
+        }
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let window, let (start, old) = resizeStart else { return }
+        let mouse = window.convertPoint(toScreen: event.locationInWindow)
+        var frame = old
+        if start.x < edge {
+            frame.size.width = max(window.minSize.width, old.maxX - mouse.x + start.x)
+            frame.origin.x = old.maxX - frame.width
+        } else if start.x >= old.width - edge {
+            frame.size.width = max(window.minSize.width, old.width + mouse.x - old.minX - start.x)
+        }
+        if start.y < edge {
+            frame.size.height = max(window.minSize.height, old.maxY - mouse.y + start.y)
+            frame.origin.y = old.maxY - frame.height
+        } else if start.y >= old.height - edge {
+            frame.size.height = max(window.minSize.height, old.height + mouse.y - old.minY - start.y)
+        }
+        window.setFrame(frame, display: true)
+    }
+    override func mouseUp(with event: NSEvent) { resizeStart = nil }
+}
+
 @MainActor
 final class TranslationApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate {
     private let files = FileManager.default
@@ -44,7 +142,7 @@ final class TranslationApp: NSObject, NSApplicationDelegate, NSWindowDelegate, W
         }
         menu.addItem(withTitle: edit.title, action: nil, keyEquivalent: "").submenu = edit
         let windows = NSMenu(title: "Window")
-        windows.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        windows.addItem(withTitle: "Close Window", action: #selector(closeActiveWindow), keyEquivalent: "w").target = self
         windows.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
         menu.addItem(withTitle: windows.title, action: nil, keyEquivalent: "").submenu = windows
         NSApp.mainMenu = menu
@@ -82,6 +180,10 @@ final class TranslationApp: NSObject, NSApplicationDelegate, NSWindowDelegate, W
         stack.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([stack.centerXAnchor.constraint(equalTo: view.centerXAnchor),
                                      stack.centerYAnchor.constraint(equalTo: view.centerYAnchor)])
+    }
+
+    @objc private func closeActiveWindow() {
+        NSApp.keyWindow?.performClose(nil)
     }
 
     @objc private func showLog() {
@@ -258,12 +360,15 @@ final class TranslationApp: NSObject, NSApplicationDelegate, NSWindowDelegate, W
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        if sender === captionWindow {
-            captionWindow = nil
-            return true
-        }
+        if sender === captionWindow { return true }
         NSApp.terminate(nil)
         return false
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        if let closing = notification.object as? NSWindow, closing === captionWindow {
+            captionWindow = nil
+        }
     }
 
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
@@ -274,18 +379,25 @@ final class TranslationApp: NSObject, NSApplicationDelegate, NSWindowDelegate, W
             return nil
         }
         configuration.userContentController.addUserScript(WKUserScript(
-            source: "if(location.pathname === '/captions') document.getElementById('bar').hidden = true;",
-            injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+            source: "if(location.pathname === '/captions') window.nativeCaptions = true;",
+            injectionTime: .atDocumentStart, forMainFrameOnly: true))
         let captions = WKWebView(frame: .zero, configuration: configuration)
-        let panel = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 180),
-                             styleMask: [.titled, .resizable, .closable], backing: .buffered, defer: false)
+        let size = NSSize(width: 900, height: 180)
+        let panel = CaptionWindow(contentRect: NSRect(origin: .zero, size: size),
+                                  styleMask: [.borderless, .resizable, .closable],
+                                  backing: .buffered, defer: false)
         panel.delegate = self
         panel.isReleasedWhenClosed = false
         panel.title = "Live Captions"
-        panel.contentView = captions
+        panel.minSize = NSSize(width: 320, height: 84)
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.contentView = CaptionSurface(webView: captions, size: size)
         panel.level = .floating
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        panel.center()
+        if !panel.setFrameUsingName("FloatingCaptions") { panel.center() }
+        panel.setFrameAutosaveName("FloatingCaptions")
         panel.makeKeyAndOrderFront(nil)
         captionWindow = panel
         return captions

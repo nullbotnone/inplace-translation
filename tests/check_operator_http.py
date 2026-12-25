@@ -103,12 +103,18 @@ def check(console, captions, model, pipeline):
     origin = [("Origin", f"http://{authority}")]
     browser = host + json_type + origin
     controls = ("/api/start", "/api/config", "/api/glossary", "/api/restart", "/api/stop")
-    admin_reads = ("/admin", "/api/events", "/api/devices", "/api/glossary", "/api/glossary/example")
+    admin_reads = ("/admin", "/api/events", "/api/devices", "/api/glossary", "/api/glossary/example",
+                   "/api/glossary/presets")
     model.calls = []
 
     headers, _ = request(port, "GET", "/admin", host)
     assert headers["Content-Security-Policy"] == "frame-ancestors 'none'"
     assert headers["Cache-Control"] == "no-store"
+    _, glossary_data = request(port, "GET", "/api/glossary/presets", host)
+    assert json.loads(glossary_data) == json.loads((bridge.HERE / "web/glossaries.json").read_text())
+    headers, icon = request(port, "GET", "/app-icon.png", host)
+    assert headers["Content-Type"] == "image/png"
+    assert icon == (bridge.HERE / "macos/AppIcon.png").read_bytes()
     denied = {
         "missing Origin": host + json_type,
         "null Origin": host + json_type + [("Origin", "null")],
@@ -149,12 +155,12 @@ def check(console, captions, model, pipeline):
         for path in controls:
             request(port, "POST", path, browser + [("X-Forwarded-For", "127.0.0.1")],
                     b"{}", status=403)
-        for path in ("/", "/captions"):
+        for path in ("/", "/captions", "/caption-style.js", "/caption-style.css", "/app-icon.png"):
             headers, body = request(port, "GET", path, [("Host", f"192.0.2.10:{port}")])
             assert body and headers.get("Content-Security-Policy") is None
     finally:
         console.use_lan_peer = False
-    print("LAN peer: 5 operator reads and 5 writes denied (403); listener and projector pages "
+    print(f"LAN peer: {len(admin_reads)} operator reads and 5 writes denied (403); listener and projector pages "
           "available (200). The separate caption listener denied operator requests (403).")
 
     _, body = request(port, "POST", "/api/start", browser, b"{}")

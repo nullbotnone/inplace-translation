@@ -70,20 +70,35 @@ new translations to playback.
 
 ## Captions on the projector
 
-The room can read along without a phone. In the console's Listeners card, **Pop out
-captions** opens a strip that stays on top of a fullscreen slideshow and shows only the
-newest translation, with the original above it if you tick **Show original**. The room
-already hears the speaker, so the local cascade sends each translated sentence to the
-console and projector before voice synthesis. The projector advances through one translation
-at five seconds per piece. A new translation replaces waiting pieces and appears as soon
-as the current piece has had 2.5 seconds on screen. The phone keeps the full transcript.
-Drag the strip onto the projector screen and size it there. Press **⌘W** to close the
-active caption window on the Mac.
+In **Floating captions**, open **Caption appearance** to preview the text
+size, weight, alignment, colors, and background opacity. **Show original**
+adds the source sentence above its translation. Changes apply immediately,
+including to an open window. **Reset appearance** restores the default style.
 
-The Mac app has a floating captions window. On a separate presentation computer,
-use Chrome or Edge to open the `https://` caption
-address shown under the button. The [technical guide](TECHNICAL_GUIDE.md#captions-over-the-slides)
-covers the certificate prompt.
+Click **Pop out captions**. In the Mac app, the strip floats above slides
+without a title bar. Drag anywhere on the text to move it or drag an edge to
+resize. Hover to reveal **×** in the upper right. **⌘W** and **Escape** also
+close the active strip. The app remembers its size and position.
+
+On a separate presentation computer, open the caption address in Chrome or Edge
+and use **Appearance** in that tab. The [technical guide](TECHNICAL_GUIDE.md#captions-over-the-slides)
+covers the certificate prompt, browser controls, and caption timing.
+
+## Use a glossary
+
+Choose a **Glossary preset** and click **Add terms**. Combine presets or
+remove entries you don't need, then click **Save glossary**. Changes apply
+from the next sentence. Adding a preset skips terms already in your draft.
+
+The [nine included glossaries](web/glossaries.json) cover meetings and projects,
+software and AI, academic research, school and campus, healthcare visits, finance
+and accounting, travel and transit, manufacturing and engineering, and church
+and Bible study. Each contains 12 English–Chinese pairs. None is active by default.
+
+Write your own two-way pairs with English first, for example `pilot project ↔ 试点项目`.
+The app reverses these pairs when translating into English. One-way entries
+such as `pilot project -> 试点项目` stay as written. Lines beginning with `#` are
+notes. Clear the editor and save to turn off the glossary.
 
 ## Settings that matter most
 
@@ -91,10 +106,8 @@ covers the certificate prompt.
 - **Languages** work best when you select the spoken language. Use **Swap languages**
   to reverse a fixed language pair. Automatic detection is useful for bilingual speech.
 - **Topic and glossary** apply from the next sentence and persist between sessions.
-  Clear them when switching subjects. Use the glossary to specify names, acronyms,
-  and preferred terms such as `pilot project -> 试点项目`. The
-  [general example](web/glossary.example.txt) and [optional Bible book names](examples/bible-books.txt)
-  can be pasted into the glossary. The app starts without a preset vocabulary.
+  Clear them when switching subjects. You can also paste terms from the
+  [general example](web/glossary.example.txt) and [optional Bible book names](examples/bible-books.txt).
 - **Model** defaults to Qwen3 4B on a 16 GB Mac. Larger models require more memory.
 - **Voice engine:** Kokoro is the default. Piper uses the CPU and is useful when GPU
   contention causes gaps. Qwen3-TTS offers higher quality at lower speed.

@@ -4,6 +4,8 @@
  * leaves the rest of the page blank. Run: node check_console.js
  */
 const fs = require("fs");
+const assert = require("node:assert/strict");
+const presets = require("../web/glossaries.json");
 const src = fs.readFileSync(`${__dirname}/../web/admin.html`, "utf8");
 const script = src.slice(src.indexOf("<script>") + 8, src.lastIndexOf("</script>"));
 
@@ -63,6 +65,10 @@ function el(tag = "div") {
 }
 
 const byId = Object.fromEntries(ids.map((i) => [i, el()]));
+const sample = {style: {}, firstElementChild: el(), lastElementChild: el()};
+const reset = el("button");
+byId.appearance.querySelector = selector => selector === "button" ? reset : sample;
+const preferences = new Map();
 // Labels the script dims when the running engine ignores them. Each carries one field, which
 // is what the script disables -- an engine-dependent control is exactly what needs covering.
 const cascadeOnly = [...src.matchAll(/<label data-cascade-only>/g)].map(() => {
@@ -99,7 +105,7 @@ const sandbox = {
     addEventListener() {},
   },
   Option: function (text, value) { const o = el("option"); o.text = text; o.value = value; return o; },
-  localStorage: { getItem: () => null, setItem() {} },
+  localStorage: { getItem: key => preferences.get(key) ?? null, setItem(key, value) {preferences.set(key, value);} },
   matchMedia: () => ({ matches: false }),          // OS prefers dark
   navigator: { language: "en-US" },
   // Everything but the device list is driven by hand below. /api/devices has to answer,
@@ -107,6 +113,10 @@ const sandbox = {
   // supplies at runtime -- and a stub that never answers leaves that branch unexecuted.
   fetch: (path, options) => path === "/api/config"
     ? (changes.push(JSON.parse(options.body)), new Promise(() => {}))
+    : path === "/api/glossary/presets"
+    ? Promise.resolve({ok: true, json: async () => presets})
+    : path === "/api/glossary"
+    ? Promise.resolve({ok: true, json: async () => ({text: "Agenda -> 议事日程"})})
     : path === "/api/devices"
     ? Promise.resolve({ ok: true, json: () => Promise.resolve(
         { devices: [{ name: "Jie\u2019s AirPods Pro", channels: 1 }], error: "" }) })
@@ -123,6 +133,7 @@ sandbox.window = sandbox;
 const vm = require("node:vm");
 vm.createContext(sandbox);
 try {
+  vm.runInContext(fs.readFileSync(__dirname + "/../web/caption-style.js","utf8"), sandbox);
   vm.runInContext(script, sandbox, { filename: "admin.html" });
 } catch (e) {
   errors.push(`on load: ${e.message}`);
@@ -345,6 +356,28 @@ if (byId.url.textContent !== status.url) { console.error("#url wrong"); process.
 // The picker is filled from an async fetch, so it is only populated on the next tick.
 // A headset paired after the page loaded has to be reachable without a reload.
 setTimeout(() => {
+  assert.equal(byId.preset.children.length, presets.length);
+  assert.equal(byId.addterms.disabled, false);
+  byId.preset.value = "0";
+  byId.glossary.value += "\nDraft -> 草案";
+  byId.addterms.onclick();
+  const merged = byId.glossary.value;
+  assert.match(merged, /^Agenda -> 议事日程\nDraft -> 草案/);
+  assert.doesNotMatch(merged, /agenda ↔/);
+  assert.match(merged, /pilot project ↔ 试点项目/);
+  byId.addterms.onclick();
+  assert.equal(byId.glossary.value, merged);
+  byId.preset.value = "1";
+  byId.addterms.onclick();
+  assert.ok(byId.glossary.value.startsWith(merged));
+  assert.match(byId.glossary.value, /latency ↔ 延迟/);
+  byId.appearance.oninput({target: {name:"align", value:"right"}});
+  byId.appearance.oninput({target: {name:"size", value:"120"}});
+  assert.equal(sample.style.textAlign, "right");
+  assert.equal(JSON.parse(preferences.get("slashai.captionStyle")).size, 120);
+  reset.onclick();
+  assert.equal(sample.style.textAlign, "center");
+  assert.equal(JSON.parse(preferences.get("slashai.captionStyle")).size, 100);
   const opts = byId.device.children.map((o) => o.text);
   if (!opts.some((o) => String(o).includes("AirPods"))) {
     console.error(`the device picker was never filled: ${JSON.stringify(opts)}`);

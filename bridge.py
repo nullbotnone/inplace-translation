@@ -276,7 +276,18 @@ def translation_context(cfg):
     """Topic and terminology are optional and shared by both engines."""
     topic = cfg.get("topic", "").strip()
     raw = GLOSSARY_PATH.read_text() if GLOSSARY_PATH.exists() else ""
-    glossary = "\n".join(line for line in raw.splitlines() if not line.lstrip().startswith("#")).strip()
+    terms = []
+    for line in raw.splitlines():
+        if line.lstrip().startswith("#"):
+            continue
+        # Presets store reusable English ↔ Chinese pairs. Only orient these
+        # explicit pairs, leaving the operator's own instructions untouched.
+        if line.count("↔") == 1:
+            en, zh = (part.strip() for part in line.split("↔"))
+            if en and zh:
+                line = f"{zh} -> {en}" if cfg["target"] == "en" else f"{en} -> {zh}"
+        terms.append(line)
+    glossary = "\n".join(terms).strip()
     return "\n".join(filter(None, [f"Topic: {topic}" if topic else "", glossary]))
 
 
@@ -1756,11 +1767,18 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/glossary/example":
             if self.console_authority():
                 self.send_file("glossary.example.txt", "text/plain; charset=utf-8")
+        elif path == "/api/glossary/presets":
+            if self.console_authority():
+                self.send_file("glossaries.json", "application/json; charset=utf-8")
         elif path == "/api/devices":
             if self.console_authority():
                 self.send_json(devices())
-        elif path == "/favicon.svg":
-            self.send_file("favicon.svg", "image/svg+xml")
+        elif path in ("/app-icon.png", "/favicon.ico", "/favicon.svg"):
+            self.send_file("app-icon.png" if BUNDLED else "../macos/AppIcon.png", "image/png")
+        elif path == "/caption-style.js":
+            self.send_file("caption-style.js", "text/javascript; charset=utf-8")
+        elif path == "/caption-style.css":
+            self.send_file("caption-style.css", "text/css; charset=utf-8")
         elif path == "/qr.svg":
             try:
                 import segno

@@ -265,43 +265,44 @@ from your own environment to assess accents, overlapping speech and room noise.
 
 ### Captions over the slides
 
-`/captions` shows translations in large white type on black. The local cascade sends committed
-sentences in either language before voice synthesis, even if earlier speech is queued.
-Pieces of the same translation advance every five seconds. A new translation replaces
-waiting pieces once the current piece has appeared for 2.5 seconds. If that time has
-already elapsed it appears immediately. The phone transcript keeps every line. With audio
-on, new translations still follow the MP3 playhead.
-The projector clears after 20 seconds of silence. It starts empty, and stays empty after a reconnect, until
-the next sentence: earlier lines are never replayed onto the slides. Tick **Show original** to put the sentence it translates
-above it in smaller grey type; the browser remembers the choice. **Float captions** opens it in a Document
-Picture-in-Picture window, which stays above everything, a fullscreen PowerPoint slideshow
-included, on macOS and Windows. It opens as a strip 80% of the width of the screen it starts on, the widest Chrome allows,
-and every time at that size rather than wherever it was last dragged to. Drag it onto the
-projector screen and widen it there if needed;
-the text keeps one steady size, set by the window's height (two lines of translation, plus the
-original's line when shown). Only a sentence too long to fit at that size shrinks, rather than
-losing its beginning.
+In the Mac app, select **Floating captions → Pop out captions**. The
+always-on-top window has no title bar. Drag the text to move it, drag an edge
+or corner to resize it, and hover to reveal the close icon. Press **Escape**
+or **⌘W** with the strip focused to close it. The app remembers the frame.
+Keep the console open during the session.
 
-1. In **Chrome or Edge** on the presentation computer, open the caption page *before* starting
-   the slideshow:
-   - on this Mac: skip the page and click **Pop out captions** under *Projector captions* in the console's
-     Listeners card, which floats the captions straight away (its **Show original** box
-     applies to them too). That window closes with the console tab, so leave the console open.
-     The card also shows the caption address for another computer.
-   - on another computer: **https://&lt;this Mac's address&gt;:8443/captions**, the address the
-     console shows under the button. Floating windows need a secure origin, so the bridge
-     serves the captions over HTTPS on port 8443 as well, with a certificate it makes for
-     itself in `tls/` on first start (phones stay on plain HTTP). The browser warns about the
-     certificate the first time: choose **Advanced**, then **Proceed**. That is all it needs;
-     nothing has to be installed. The `chrome://flags` insecure-origin
-     exception does not work for this: Chrome opens the window and shuts it at once.
-2. Click **Float captions** and drag the strip to the bottom of the projector screen.
-3. Start the slideshow. The window stays on top. Closing it puts the captions back in the tab.
+Expand **Caption appearance** in the console. Font size ranges from 60% to
+140% of the size calculated from window height. Set the weight, alignment,
+translation color, original color, background color and opacity. The preview
+uses sample text. The floating window updates as you edit. **Show original**
+adds the source sentence above its translation. Appearance preferences are
+stored locally and apply only to captions. They do not change listener pages.
 
-The certificate is made again if this Mac's address changes, and the other computer then has
-to click **Proceed** again; reserving the address in the router avoids that. The
-floating window is opaque and has a thin title bar; that is the
-browser's, not this page's. Firefox and Safari do not support it.
+The local cascade sends committed sentences in either language before voice
+synthesis. Long captions split into pieces, with text shrinking as needed to
+fit. Pieces of one translation advance every five seconds. A new translation
+replaces waiting pieces once the current piece has been visible for 2.5 seconds.
+If that time has already elapsed, the new translation appears immediately.
+Captions clear after 20 seconds of silence. Reconnecting starts with the next
+sentence. The phone transcript keeps every line and follows audio playback
+when sound is on.
+
+For a separate presentation computer, use the caption address in the console.
+
+1. Open **https://&lt;this Mac's address&gt;:8443/captions** in Chrome or Edge
+   before starting the slideshow. The bridge creates a local certificate in
+   `tls/` on first start. Check that the address matches the console before
+   accepting the certificate. Phones continue to use plain HTTP.
+2. Select **Appearance** and **Show original** on the presentation computer.
+   Each browser remembers its own preferences.
+3. Click **Float captions**, position the strip and start the slideshow. The
+   browser controls its own Picture-in-Picture frame. Leave the original tab
+   open to adjust the style. Closing the strip puts the captions back in the tab.
+
+The bridge regenerates its certificate if this Mac's address changes. The
+browser may then ask you to verify it again. Browser Picture-in-Picture windows
+keep their own title bar and opaque surface. Use the Mac app for a borderless
+overlay that lets the slides show through.
 
 Settings are stored in `config.json` next to the script. You can edit that file instead if you
 prefer. If it cannot be read as a JSON object, the console starts with defaults. When only
@@ -356,9 +357,12 @@ All of this lives in the console; the notes below are why each one is there.
 - **Topic** gives both engines a short description of the subject. Clear the field for
   general translation. The console saves up to 160 characters in `config.json` when
   you press Return or leave the field. Changes apply to the next utterance.
-- **Glossary** supplies preferred names and terms. Paste the terms you need into the
-  console and save. A line starting with `#` is a private note. Each utterance includes
-  the other lines, so long lists slow translation and can distract the audio model.
+- **Glossary** supplies preferred names and terms. Use **Add terms** to merge one of the
+  [built-in presets](web/glossaries.json) into the draft, review it, then choose **Save glossary**.
+  Write `English ↔ 中文` for a pair that follows the target language. The bridge
+  converts each pair into a directed mapping for the current engine without rewriting
+  the saved glossary. It preserves one-way mappings and skips lines starting with `#`.
+  Keep the list short to limit prompt length and avoid distracting the audio model.
   The [general example](web/glossary.example.txt) and [optional list of Bible book names](examples/bible-books.txt)
   are starting points. The app uses no specialized vocabulary by default.
 - **Direction** is fixed for all listeners. Automatic recognition can identify speech in

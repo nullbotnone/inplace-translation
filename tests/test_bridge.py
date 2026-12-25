@@ -362,6 +362,24 @@ for engine in ("cascade", "omni"):
         bridge.GLOSSARY_PATH.unlink()
         assert bridge.instructions(dict(cfg, topic="")) == clean
 
+# A single saved preset works in both directions. Comments never reach either engine.
+presets = json.loads((ROOT / "web/glossaries.json").read_text())
+assert len(presets) >= 9
+for preset in presets:
+    assert all(preset[lang] for lang in ("en", "zh", "tw"))
+    pairs = preset["terms"]
+    assert len(set(pairs.values())) == len(pairs) >= 10
+    raw = "# " + preset["en"] + "\n" + "\n".join(f"{en} ↔ {zh}" for en, zh in pairs.items())
+    bridge.GLOSSARY_PATH.write_text(raw)
+    for engine in ("cascade", "omni"):
+        forward = bridge.instructions(dict(en2zh, engine=engine))
+        reverse = bridge.instructions(dict(zh2en, engine=engine))
+        for en, zh in pairs.items():
+            assert f"{en} -> {zh}" in forward and f"{zh} -> {en}" in reverse
+        assert "↔" not in forward + reverse and preset["en"] not in forward + reverse
+    assert bridge.GLOSSARY_PATH.read_text() == raw
+bridge.GLOSSARY_PATH.unlink()
+
 # A previous specialized glossary can still be added explicitly.
 books = (ROOT / "examples/bible-books.txt").read_text()
 assert books.count(" = ") == 66

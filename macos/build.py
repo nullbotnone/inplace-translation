@@ -114,6 +114,7 @@ def build_icon(resources):
                 icon = iconset / f"icon_{size}x{size}{suffix}.png"
                 run("sips", "-Z", str(size * scale), ROOT / "macos/AppIcon.png", "--out", icon)
         run("iconutil", "-c", "icns", iconset, "-o", resources / "AppIcon.icns")
+        shutil.copy2(iconset / "icon_128x128.png", resources / "web/app-icon.png")
 
 
 def build(app):
@@ -123,11 +124,11 @@ def build(app):
     (contents / "MacOS").mkdir()
     info = plistlib.loads((ROOT / "macos/Info.plist").read_bytes())
     targets = {tuple(map(int, info["LSMinimumSystemVersion"].split(".")))}
-    build_icon(resources)
     for name in ("bridge.py", "run_pipeline.py", "piper_handler.py", "pipeline_captions.py",
                  "latency_trace.py", "LICENSE"):
         shutil.copy2(ROOT / name, resources)
     shutil.copytree(ROOT / "web", resources / "web", ignore=shutil.ignore_patterns(".DS_Store"))
+    build_icon(resources)
     copy_runtime(".venv", resources / "runtime", targets, encoder=True)
     copy_runtime(".venv-omni", resources / "omni", targets)
     shutil.copy2(ROOT / "macos/model_setup.py", resources)

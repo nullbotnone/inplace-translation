@@ -3,6 +3,7 @@
 Run this with Python 3 after building. The first run downloads the default models.
 """
 import array
+import json
 import os
 from pathlib import Path
 import re
@@ -87,6 +88,15 @@ def check():
     assert bridge.BUNDLED and Path(sys.executable).is_relative_to(resources)
     assert not bridge.port_open(bridge.S2S_PORT), "Stop the running translator before this test"
     assert "ffmpeg version" in subprocess.check_output(["ffmpeg", "-version"], text=True)
+    web = resources / "web"
+    for asset in ("caption-style.css", "caption-style.js", "glossaries.json"):
+        assert (web / asset).read_bytes() == (APP.parents[1] / "web" / asset).read_bytes()
+    icon = (web / "app-icon.png").read_bytes()
+    assert icon.startswith(b"\x89PNG") and int.from_bytes(icon[16:20], "big") == 128
+    # Exercise both directions with an actual preset, using the isolated data directory.
+    software = next(p for p in json.loads((web / "glossaries.json").read_text()) if p["en"] == "Software & AI")
+    with bridge.GLOSSARY_PATH.open("x", encoding="utf-8") as glossary:
+        glossary.write("\n".join(f"{en} ↔ {zh}" for en, zh in software["terms"].items()))
     fixture = Path(sys.prefix) / "lib/python3.12/site-packages/speech_to_speech/TTS/ref_audio.wav"
     sys.modules["sounddevice"] = SimpleNamespace(
         RawInputStream=Recording, _terminate=lambda: None, _initialize=lambda: None)

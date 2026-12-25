@@ -13,10 +13,12 @@ function projector() {
   }]));
   Object.defineProperty(ids.out, 'offsetHeight', {get: () => Math.ceil(ids.out.textContent.length / 20) * 250});
   const storage = new Map();
+  const handlers = {};
+  ids.bar.hidden = true;
   const context = {
-    document: {getElementById: id => ids[id]},
-    window: {top: null, isSecureContext: true}, localStorage: {getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value)},
-    getComputedStyle: () => ({paddingTop: '0'}), addEventListener: () => {},
+    document: {getElementById: id => ids[id], documentElement:{classList:{add() {}}}},
+    window: {top: null, nativeCaptions:true, isSecureContext: true}, localStorage: {getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value)},
+    getComputedStyle: () => ({paddingTop: '0'}), addEventListener: (name,fn) => handlers[name] = fn,
     EventSource: class { constructor() {source = this; this.handlers = {};} addEventListener(name, cb) {this.handlers[name] = cb;} },
     setTimeout: (fn, delay) => {const id = ++nextId; timers.set(id, {fn, at: now + delay}); return id;},
     clearTimeout: id => timers.delete(id),
@@ -24,7 +26,9 @@ function projector() {
     performance: {now: () => now},
   };
   context.window.top = context.window;
-  vm.createContext(context); vm.runInContext(script, context);
+  vm.createContext(context);
+  vm.runInContext(fs.readFileSync(__dirname + '/../web/caption-style.js', 'utf8'), context);
+  vm.runInContext(script, context);
   function advance(ms) {
     const end = now + ms;
     while (true) {
@@ -39,8 +43,35 @@ function projector() {
     source.handlers.caption({data: JSON.stringify({text, id, reply_to:5})});
   }
   function revoke(id) {source.handlers['caption-revoked']({data: JSON.stringify({id})});}
-  return {ids, caption, advance, revoke};
+  function appearance(style) {
+    const key = 'slashai.captionStyle';
+    storage.set(key,JSON.stringify(style));
+    handlers.storage({key, newValue:storage.get(key)});
+  }
+  return {ids, caption, advance, revoke, appearance};
 }
+
+const styled = projector();
+styled.caption('First line', 'first');
+assert(styled.ids.bar.hidden);
+const base = parseFloat(styled.ids.cap.style.fontSize);
+styled.advance(1000);
+styled.caption('Second line', 'second');
+styled.appearance({size:80, text:'#eedd99', original:'#99eedd', background:'#101020',
+                   opacity:50, align:'left', weight:400});
+assert.equal(styled.ids.cap.style.color, '#eedd99');
+assert.equal(styled.ids.cap.style.backgroundColor, '#10102080');
+assert.equal(styled.ids.cap.style.textAlign, 'left');
+assert.equal(styled.ids.cap.style.fontWeight, 400);
+assert.equal(styled.ids.src.style.color, '#99eedd');
+assert.ok(Math.abs(parseFloat(styled.ids.cap.style.fontSize) - .8 * base) < 1);
+assert.equal(styled.ids.out.textContent,'First line');
+styled.advance(1500);
+assert.equal(styled.ids.out.textContent,'Second line');
+styled.appearance({size:999, text:'url(invalid)', align:'bad'});
+assert.equal(styled.ids.cap.style.color,'#ffffff');
+assert.equal(styled.ids.cap.style.textAlign,'center');
+assert.equal(parseFloat(styled.ids.cap.style.fontSize),base);
 
 const bilingual = projector();
 bilingual.caption('Open the window.', 'window', '打开窗户。');

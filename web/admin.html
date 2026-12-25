@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/app-icon.png" type="image/png">
+<link rel="stylesheet" href="/caption-style.css">
 <title>In-place Translation · Console</title>
 <style>
   :root{
@@ -47,8 +48,7 @@
   [data-cascade-only].inert select,[data-cascade-only].inert input,
   [data-voice-only].inert select{pointer-events:none}
   .grow{flex:1}
-  .mark{width:2.15rem;height:2.15rem;flex:0 0 auto;border-radius:.55rem;display:block;
-        box-shadow:0 8px 20px var(--shadow)}
+  .mark{width:2.8rem;height:2.8rem;flex:0 0 auto;display:block}
 
   .state{display:inline-flex;align-items:center;gap:.5rem;padding:.3rem .8rem;border-radius:999px;
          border:1px solid var(--line);font:750 .72rem/1.4 var(--mono);letter-spacing:.1em;
@@ -149,14 +149,21 @@
   .url{display:block;margin:.7rem 0 0;text-align:center;font:.82rem/1.5 var(--mono);
        overflow-wrap:anywhere;color:var(--accent);text-decoration-thickness:1px;text-underline-offset:3px}
   .share-actions{justify-content:center;margin-top:.7rem}
-  .captions{margin-top:1rem;padding-top:1rem;border-top:1px solid var(--line)}
-  .captions h2{margin-bottom:.75rem}
+  .card.captions{grid-column:1/-1}
+  .captions h2{margin:0 auto 0 0}
+  .captions details{margin-top:.8rem;border-top:1px solid var(--line);padding-top:.8rem}
+  .captions summary{cursor:pointer;font-size:.88rem;font-weight:650;color:var(--accent)}
+  .captions summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .preset-row{display:flex;flex-wrap:wrap;gap:.6rem;align-items:flex-end;margin:.8rem 0}
+  .preset-row label{flex:1 1 13rem;margin:0;min-width:0}
+  .preset-row button{min-height:2.25rem}
+  #glossary{min-height:12rem}
   .cap-row{display:flex;align-items:center;justify-content:space-between;gap:.75rem;flex-wrap:wrap}
   .capsrc{display:inline-flex;gap:.45rem;align-items:center;margin:0;font-size:.84rem;cursor:pointer}
   .capsrc span{margin:0;font-size:inherit;color:inherit}
   .capsrc input{width:1rem;height:1rem;margin:0;accent-color:var(--accent)}
   .captions .hint{margin-top:.65rem}
-  .capaddr{display:block;margin-top:.2rem;font:.78rem/1.5 var(--mono);color:var(--accent);overflow-wrap:anywhere}
+  .capaddr{font:.78rem/1.5 var(--mono);color:var(--accent);overflow-wrap:anywhere}
   .count{font:650 .72rem/1.4 var(--mono);color:var(--dim);white-space:nowrap}
   .count.warn{color:var(--warn)}
 
@@ -191,7 +198,7 @@
 <div class="wrap">
 
 <header>
-  <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#071013"/><path d="M6 10a4 4 0 0 1 4-4h12a4 4 0 0 1 4 4v7a4 4 0 0 1-4 4h-8l-5 5v-5h-1a2 2 0 0 1-2-2z" fill="#f1eadb"/><rect x="10" y="10" width="12" height="2.6" rx="1.3" fill="#071013"/><rect x="10" y="14.8" width="7.5" height="2.6" rx="1.3" fill="#8fa7c2"/></svg>
+  <img class="mark" src="/app-icon.png" alt="">
   <div class="brand">
     <h1 data-zh="实时翻译控制台" data-tw="即時翻譯控制台" data-en="In-place Translation"></h1>
     <p data-zh="现场翻译运行与监听" data-tw="現場翻譯執行與監聽"
@@ -376,22 +383,26 @@
       <b data-zh="当前连接" data-tw="目前連線" data-en="Connected now"></b>
       <span id="listeners">0</span>
     </div>
-    <div class="captions">
-      <h2 data-zh="投影字幕" data-tw="投影字幕" data-en="Projector captions"></h2>
-      <div class="cap-row">
-        <button id="floatcaps" type="button" data-zh="弹出字幕窗口" data-tw="彈出字幕視窗"
-                data-en="Pop out captions"></button>
-        <label class="capsrc"><input type="checkbox" id="capsrc"><span data-zh="显示原文"
-               data-tw="顯示原文" data-en="Show original"></span></label>
-      </div>
-      <p class="hint" data-zh="置顶显示在全屏幻灯片上方。请保持此控制台打开。"
-         data-tw="置頂顯示在全螢幕投影片上方。請保持此控制台開啟。"
-         data-en="Stays on top of a fullscreen slideshow on this Mac. Keep this console open."></p>
-      <p class="hint" data-zh="在另一台电脑上，用 Chrome 或 Edge 打开："
-         data-tw="在另一台電腦上，用 Chrome 或 Edge 開啟："
-         data-en="On another computer, open in Chrome or Edge:"></p>
-      <span class="capaddr" id="capaddr"></span>
+  </section>
+
+  <section class="card captions">
+    <div class="cap-row">
+      <h2 data-zh="悬浮字幕" data-tw="懸浮字幕" data-en="Floating captions"></h2>
+      <label class="capsrc"><input type="checkbox" id="capsrc"><span data-zh="显示原文"
+             data-tw="顯示原文" data-en="Show original"></span></label>
+      <button id="floatcaps" type="button" data-zh="弹出字幕窗口" data-tw="彈出字幕視窗"
+              data-en="Pop out captions"></button>
     </div>
+    <p class="hint" data-zh="拖动字幕可移动窗口，拖动边缘可调整大小。在 Mac 应用中，悬停即可显示关闭按钮。"
+       data-tw="拖曳字幕可移動視窗，拖曳邊緣可調整大小。在 Mac 應用程式中，移入游標即可顯示關閉按鈕。"
+       data-en="Drag the captions to move them or drag an edge to resize. In the Mac app, hover to reveal the close button."></p>
+    <p class="hint"><span data-zh="在另一台电脑上用 Chrome 或 Edge 打开"
+       data-tw="在另一台電腦上用 Chrome 或 Edge 開啟"
+       data-en="Open in Chrome or Edge on a separate display"></span> <span class="capaddr" id="capaddr"></span></p>
+    <details>
+      <summary data-zh="字幕样式" data-tw="字幕樣式" data-en="Caption appearance"></summary>
+      <div id="appearance"></div>
+    </details>
   </section>
 
   <section class="card">
@@ -400,14 +411,19 @@
       <span class="count" id="glossarycount"></span>
     </div>
     <p class="hint"
-       data-zh="指定姓名、术语与缩写的译法。请保持简短，以 # 开头的行会被忽略。保存后从下一句生效。"
-       data-tw="指定姓名、術語與縮寫的譯法。請保持簡短，以 # 開頭的行會被忽略。儲存後從下一句生效。"
-       data-en="Set preferred translations for names, terms, and acronyms. Keep the list short. Lines starting with # are ignored. Saved changes apply to the next sentence."></p>
-    <textarea id="glossary" spellcheck="false"></textarea>
+       data-zh="选择内置词表或自行输入。↔ 表示英汉双向翻译。以 # 开头的行会被忽略。保存后从下一句生效。"
+       data-tw="選擇內建詞表或自行輸入。↔ 表示英漢雙向翻譯。以 # 開頭的行會被忽略。儲存後從下一句生效。"
+       data-en="Add a preset or enter your own terms. ↔ works in both directions. Lines starting with # are ignored. Save to apply from the next sentence."></p>
+    <div class="preset-row">
+      <label><span data-zh="内置词表" data-tw="內建詞表" data-en="Glossary preset"></span>
+        <select id="preset" disabled></select>
+      </label>
+      <button id="addterms" class="compact" type="button" disabled
+              data-zh="添加术语" data-tw="新增術語" data-en="Add terms"></button>
+    </div>
+    <textarea id="glossary" aria-label="Glossary" spellcheck="false" disabled></textarea>
     <div class="row actions-inline">
-      <button id="savegloss" data-zh="保存词表" data-tw="儲存詞表" data-en="Save glossary"></button>
-      <button id="loadexample" data-zh="插入示例" data-tw="插入範例"
-              data-en="Insert an example"></button>
+      <button id="savegloss" disabled data-zh="保存词表" data-tw="儲存詞表" data-en="Save glossary"></button>
     </div>
   </section>
 
@@ -425,6 +441,7 @@
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
+<script src="/caption-style.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 const CFG = ["source", "target", "topic", "device", "model", "tts", "voice", "chat_size",
@@ -455,7 +472,7 @@ const HTML_LANG = { zh: "zh-CN", tw: "zh-TW", en: "en" };
 const STR = {
   zh: { topicHint:"例如：电池设计研讨会", stopped:"已停止", starting:"启动中", running:"运行中", degraded:"仅字幕", error:"出错", nolink:"控制台连接中断",
         audioout:"音频编码器不可用，字幕仍可使用。点击“重启”以重试音频。",
-        sysdefault:"系统默认", rescanned:"设备已重新扫描", omniignores:"Qwen3-Omni 直接处理语音，输入语言、语言模型与上下文句数均不适用。", omnilang:"听众听到{b}。输入语言由模型自动侦测。", saved:"已保存", glossarysaved:"词表已保存", exampleadded:"示例已插入。请按需修改后保存。",
+        sysdefault:"系统默认", rescanned:"设备已重新扫描", omniignores:"Qwen3-Omni 直接处理语音，输入语言、语言模型与上下文句数均不适用。", omnilang:"听众听到{b}。输入语言由模型自动侦测。", saved:"已保存", glossarysaved:"词表已保存", termsadded:"已添加术语，请编辑后保存。", noadditions:"这些术语已在词表中。",
         copied:"听众链接已复制", copyfailed:"复制失败，请手动选取链接。", cleared:"字幕已清空",
         requestfailed:"操作失败，请检查控制台连接。", glossarycount:"{n} 个字符",
         configwarning:"部分已保存的设定无法读取。请在启动前检查备用设定。保存更改会替换 config.json。",
@@ -471,7 +488,7 @@ const STR = {
         qwen3voice:"Qwen3-TTS 只有一种声音，无法选择。" },
   tw: { topicHint:"例如：電池設計研討會", stopped:"已停止", starting:"啟動中", running:"執行中", degraded:"僅字幕", error:"出錯", nolink:"控制台連線中斷",
         audioout:"音訊編碼器無法使用，字幕仍可使用。點選「重啟」以重試音訊。",
-        sysdefault:"系統預設", rescanned:"裝置已重新掃描", omniignores:"Qwen3-Omni 直接處理語音，輸入語言、語言模型與上下文句數均不適用。", omnilang:"聽眾聽到{b}。輸入語言由模型自動偵測。", saved:"已儲存", glossarysaved:"詞表已儲存", exampleadded:"範例已插入。請按需修改後儲存。",
+        sysdefault:"系統預設", rescanned:"裝置已重新掃描", omniignores:"Qwen3-Omni 直接處理語音，輸入語言、語言模型與上下文句數均不適用。", omnilang:"聽眾聽到{b}。輸入語言由模型自動偵測。", saved:"已儲存", glossarysaved:"詞表已儲存", termsadded:"已新增術語，請編輯後儲存。", noadditions:"這些術語已在詞表中。",
         copied:"聽眾連結已複製", copyfailed:"複製失敗，請手動選取連結。", cleared:"字幕已清空",
         requestfailed:"操作失敗，請檢查控制台連線。", glossarycount:"{n} 個字元",
         configwarning:"部分已儲存的設定無法讀取。請在啟動前檢查備用設定。儲存變更會取代 config.json。",
@@ -488,7 +505,7 @@ const STR = {
   en: { topicHint:"e.g. Battery design workshop", stopped:"stopped", starting:"starting", running:"running", degraded:"text only", error:"error",
         audioout:"Audio encoder unavailable. Captions still work. Use Restart to retry audio.",
         nolink:"console disconnected", sysdefault:"System default", rescanned:"Device list refreshed", omniignores:"Qwen3-Omni processes the audio directly. The spoken language, language model and sentence history settings do not apply.", omnilang:"Listeners hear {b}. The audio model detects the spoken language automatically.", saved:"Saved",
-        glossarysaved:"Glossary saved", exampleadded:"Example inserted. Edit the terms, then save.", restarting:"Restarting. Loading the models takes a minute.",
+        glossarysaved:"Glossary saved", termsadded:"Terms added. Review and save to apply.", noadditions:"These terms are already in the glossary.", restarting:"Restarting. Loading the models takes a minute.",
         copied:"Listener link copied", copyfailed:"Copy failed. Select the link manually.", cleared:"Transcript cleared",
         requestfailed:"Request failed. Check the console connection.", glossarycount:"{n} characters",
         configwarning:"Some saved settings could not be loaded. Review the fallback settings before starting. Saving changes replaces config.json.",
@@ -529,6 +546,7 @@ let deviceList = null;       // filled once by /api/devices
 let restartPending = false;
 let linkLost = false;
 let busyAction = null;
+let presets = [], appearance;
 let qrUrl = null;            // the URL the QR on screen actually encodes
 const t = (key) => STR[lang][key];
 
@@ -567,6 +585,9 @@ function labels() {
   });
   $("topic").placeholder = t("topicHint");
   $("glossary").placeholder = PLACEHOLDER[lang];
+  presetOptions();
+  appearance = CaptionStyle.editor($("appearance"), lang, () => {});
+  appearance.sample($("capsrc").checked, current?.config.target);
   updateGlossaryCount();
   document.querySelectorAll("#langseg button").forEach((b) => {
     b.setAttribute("aria-pressed", String(b.dataset.lang === lang));
@@ -732,16 +753,36 @@ $("restartbtn").onclick = () => act("restartbtn", "/api/restart", () => {
   restartPending = false;
   toast("restarting");
 });
-$("loadexample").onclick = () => fetch("/api/glossary/example")
-  .then((r) => (r.ok ? r.text() : "")).then((text) => {
-    if (!text) return;
-    const box = $("glossary");
-    box.value = box.value.trim() ? box.value.replace(/\s*$/, "\n\n") + text : text;
-    updateGlossaryCount();
-    box.focus();
-    box.setSelectionRange(box.value.length, box.value.length);
-    toast("exampleadded");
-  });
+function presetOptions() {
+  const picker = $("preset");
+  const selected = picker.value || "0";
+  picker.replaceChildren(...presets.map((preset, i) => new Option(preset[lang], String(i))));
+  picker.value = selected;
+  picker.disabled = !presets.length;
+  $("addterms").disabled = picker.disabled || $("glossary").disabled;
+}
+
+$("addterms").onclick = () => {
+  const preset = presets[$("preset").value];
+  const box = $("glossary");
+  if (!preset || box.disabled) return;
+  // Preserve unsaved edits, including a user's preferred translation for a term.
+  const known = new Set();
+  for (const line of box.value.split("\n")) {
+    if (line.trimStart().startsWith("#")) continue;
+    for (const term of line.split(/↔|->|→|=/)) known.add(term.trim().toLowerCase());
+  }
+  const additions = Object.entries(preset.terms)
+    .filter(([en, zh]) => !known.has(en.toLowerCase()) && !known.has(zh))
+    .map(([en, zh]) => en + " ↔ " + zh);
+  if (!additions.length) return toast("noadditions");
+  const prefix = box.value.trim() ? box.value.trimEnd() + "\n\n" : "";
+  box.value = prefix + "# " + preset[lang] + "\n" + additions.join("\n");
+  updateGlossaryCount();
+  box.focus();
+  box.setSelectionRange(box.value.length, box.value.length);
+  toast("termsadded");
+};
 
 function updateGlossaryCount() {
   const n = $("glossary").value.length;
@@ -764,6 +805,7 @@ $("savegloss").onclick = async () => {
 // that is already floating.
 try { $("capsrc").checked = localStorage.getItem("showsrc") === "1"; } catch (_) {}
 $("capsrc").onchange = () => {
+  appearance.sample($("capsrc").checked, current?.config.target);
   try { localStorage.setItem("showsrc", $("capsrc").checked ? "1" : ""); } catch (_) {}
 };
 // The floating window belongs to this tab: it closes if the console is closed or reloaded.
@@ -828,10 +870,22 @@ function saveSettings(changes) {
   });
 }
 
-fetch("/api/glossary").then((r) => r.json()).then(({ text }) => {
+async function loadGlossary(path) {
+  const result = await fetch(path);
+  if (!result.ok) throw new Error(path);
+  return result.json();
+}
+loadGlossary("/api/glossary/presets").then((items) => {
+  presets = items;
+  presetOptions();
+}).catch(() => toast("requestfailed"));
+
+loadGlossary("/api/glossary").then(({ text }) => {
   $("glossary").value = text;
+  $("glossary").disabled = $("savegloss").disabled = false;
+  presetOptions();
   updateGlossaryCount();
-}).catch((error) => console.error(error));
+}).catch(() => toast("requestfailed"));
 
 const loadDevices = () =>
   fetch("/api/devices").then((r) => r.json()).then(({ devices, error }) => {
@@ -915,7 +969,9 @@ function addLine(line, early = false) {
 
 const es = new EventSource("/api/events");
 es.addEventListener("status", (e) => {
+  const previousTarget = current?.config.target;
   linkLost = false; current = JSON.parse(e.data);
+  if (previousTarget !== current.config.target) appearance.sample($("capsrc").checked, current.config.target);
   if (current.state === "starting") restartPending = false;
   paint();
 });

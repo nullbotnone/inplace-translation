@@ -1,0 +1,83 @@
+[
+  {
+    "en": "Meetings & projects", "zh": "会议与项目", "tw": "會議與專案",
+    "terms": {
+      "agenda": "议程", "meeting minutes": "会议纪要", "action item": "待办事项",
+      "project lead": "项目负责人", "stakeholder": "利益相关方", "milestone": "里程碑",
+      "deadline": "截止日期", "deliverable": "交付成果", "pilot project": "试点项目",
+      "product roadmap": "产品路线图", "release date": "发布日期", "budget approval": "预算审批"
+    }
+  },
+  {
+    "en": "Software & AI", "zh": "软件与人工智能", "tw": "軟體與人工智慧",
+    "terms": {
+      "artificial intelligence": "人工智能", "large language model": "大语言模型", "machine learning": "机器学习",
+      "training data": "训练数据", "neural network": "神经网络", "fine-tuning": "微调",
+      "inference": "推理", "latency": "延迟", "throughput": "吞吐量",
+      "source code": "源代码", "version control": "版本控制", "deployment": "部署"
+    }
+  },
+  {
+    "en": "Academic research", "zh": "学术研究", "tw": "學術研究",
+    "terms": {
+      "research question": "研究问题", "literature review": "文献综述", "hypothesis": "假设",
+      "sample size": "样本量", "control group": "对照组", "experimental group": "实验组",
+      "standard deviation": "标准差", "confidence interval": "置信区间", "statistical significance": "统计显著性",
+      "correlation": "相关性", "causation": "因果关系", "peer review": "同行评审"
+    }
+  },
+  {
+    "en": "School & campus", "zh": "学校与校园", "tw": "學校與校園",
+    "terms": {
+      "school district": "学区", "academic year": "学年", "semester": "学期",
+      "curriculum": "课程体系", "syllabus": "课程大纲", "course credit": "学分",
+      "transcript": "成绩单", "tuition": "学费", "scholarship": "奖学金",
+      "office hours": "答疑时间", "parent-teacher conference": "家长会", "academic advisor": "学业导师"
+    }
+  },
+  {
+    "en": "Healthcare visits", "zh": "就医与健康", "tw": "就醫與健康",
+    "terms": {
+      "appointment": "预约", "primary care physician": "初级保健医生", "medical history": "病史",
+      "allergy": "过敏", "symptom": "症状", "blood pressure": "血压",
+      "blood glucose": "血糖", "prescription": "处方", "dosage": "剂量",
+      "side effect": "副作用", "referral": "转诊", "follow-up visit": "复诊"
+    }
+  },
+  {
+    "en": "Finance & accounting", "zh": "财务与会计", "tw": "財務與會計",
+    "terms": {
+      "fiscal year": "财年", "revenue": "营业收入", "operating expenses": "营业费用",
+      "gross profit": "毛利润", "net income": "净利润", "cash flow": "现金流",
+      "balance sheet": "资产负债表", "income statement": "利润表", "accounts receivable": "应收账款",
+      "accounts payable": "应付账款", "interest rate": "利率", "exchange rate": "汇率"
+    }
+  },
+  {
+    "en": "Travel & transit", "zh": "旅行与交通", "tw": "旅行與交通",
+    "terms": {
+      "boarding pass": "登机牌", "departure gate": "登机口", "terminal building": "航站楼",
+      "connecting flight": "中转航班", "checked baggage": "托运行李", "baggage claim": "行李提取处",
+      "customs": "海关", "train platform": "站台", "round-trip ticket": "往返票",
+      "departure time": "出发时间", "arrival time": "到达时间", "shuttle bus": "接驳车"
+    }
+  },
+  {
+    "en": "Manufacturing & engineering", "zh": "制造与工程", "tw": "製造與工程",
+    "terms": {
+      "assembly line": "装配线", "prototype": "原型", "supply chain": "供应链",
+      "quality control": "质量控制", "quality assurance": "质量保证", "tolerance": "公差",
+      "load capacity": "承载能力", "power supply": "电源", "circuit board": "电路板",
+      "battery cell": "电芯", "thermal management": "热管理", "preventive maintenance": "预防性维护"
+    }
+  },
+  {
+    "en": "Church & Bible study", "zh": "教会与查经", "tw": "教會與查經",
+    "terms": {
+      "Scripture": "圣经", "Old Testament": "旧约", "New Testament": "新约",
+      "Gospel of John": "约翰福音", "Psalms": "诗篇", "Sermon on the Mount": "登山宝训",
+      "worship": "敬拜", "fellowship": "团契", "baptism": "洗礼",
+      "communion": "圣餐", "grace": "恩典", "resurrection": "复活"
+    }
+  }
+]
