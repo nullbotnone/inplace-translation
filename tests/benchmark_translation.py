@@ -17,7 +17,7 @@ import tempfile
 import time
 from types import SimpleNamespace
 
-RESOURCES = Path(__file__).resolve().parents[1] / "build/In-place Translation.app/Contents/Resources"
+APP = Path(__file__).resolve().parents[1] / "build/InplaceTranslation.app"
 # Check key facts, not exact wording. Print the result as well for human review.
 CASES = {
     "en": [
@@ -43,7 +43,7 @@ CASES = {
 def speech(lang, text, *, noisy=False):
     voice = {"en": "Samantha", "zh": "Tingting"}[lang]
     subprocess.run(["say", "-v", voice, "-o", "fixture.aiff", text], check=True)
-    raw = subprocess.check_output([RESOURCES / "runtime/bin/ffmpeg", "-loglevel", "error", "-i", "fixture.aiff",
+    raw = subprocess.check_output([os.environ["TEST_FFMPEG"], "-loglevel", "error", "-i", "fixture.aiff",
                                    "-ar", "16000", "-ac", "1", "-f", "s16le", "pipe:1"])
     samples = array.array("h", raw)
     last = max(i for i, sample in enumerate(samples) if abs(sample) >= 128)
@@ -166,17 +166,15 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if not args.worker:
         with tempfile.TemporaryDirectory(prefix="translation-benchmark-") as tmp:
-            english = Path.home() / "Library/Application Support/In-place Translation/english-3.8.0"
-            if not english.is_dir():
-                raise SystemExit("Open the app and download Essentials before benchmarking.")
-            (Path(tmp) / english.name).symlink_to(english)
-            env = dict(os.environ, INPLACE_DATA_DIR=tmp, HF_HUB_OFFLINE="1", PYTHONDONTWRITEBYTECODE="1",
-                       PYTHONNOUSERSITE="1", PYTHONUNBUFFERED="1")
-            result = subprocess.run([RESOURCES / "runtime/bin/python", "-IB", Path(__file__).resolve(),
+            from check_macos_app import unsandbox
+            app = Path(tmp) / APP.name
+            subprocess.run(["cp", "-cR", APP, app], check=True)
+            env = dict(unsandbox(app, tmp), HF_HUB_OFFLINE="1")
+            result = subprocess.run([app / "Contents/Resources/runtime/bin/python", "-IB", Path(__file__).resolve(),
                                      "--worker", *sys.argv[1:]], cwd=tmp, env=env)
             sys.exit(result.returncode)
     else:
-        sys.path.insert(0, str(RESOURCES))
+        sys.path.insert(0, str(Path(sys.prefix).parent))
         import bridge
         assert bridge.BUNDLED and not bridge.port_open(bridge.S2S_PORT), "Quit the translator before testing"
         sys.modules["sounddevice"] = SimpleNamespace(RawInputStream=Input, _terminate=lambda: None,

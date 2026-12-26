@@ -393,7 +393,9 @@ encoder_marks = []                # (stream position, translation ID), opt-in on
 # times over. So a heard line carries an id, a re-transcription reuses it, and the screen
 # revises the line it is already showing.
 heard_turn = None                 # the heard line still being re-transcribed, or None
-turns = 0                         # ... and what it is called on screen
+# ... and what it is called on screen. A phone keeps its page open while the app restarts, so
+# counting from 1 again would revise the lines it is still showing. Start from the clock.
+turns = time.time_ns() // 1_000_000
 SAME_TURN = 0.6                   # how alike the shared part has to be to be a revision
 
 
@@ -996,7 +998,11 @@ class Pipeline:
             if alive:
                 return
             try:
-                self._open_mic()             # it may be back, or the default will do
+                # PortAudio still lists a device that has gone until it is restarted, so
+                # without a rescan this would retry the missing one instead of the default.
+                rescan(self)
+                if self.mic is None:
+                    self._open_mic()
                 print("!! the microphone stopped; reopened it", flush=True)
             except Exception as exc:
                 # state becomes "error", so this cannot loop: the next tick returns above.
@@ -1233,7 +1239,9 @@ class Pipeline:
         # with a model that cannot pronounce its new output. Restart it immediately instead
         # of briefly sending English text to the already-loaded Chinese phonemiser and asking
         # the operator to notice and press Restart separately.
-        voice_restart = self.state == "running" and bool({"target", "voice", "tts"} & set(changed))
+        # A pipeline still loading was launched with the old settings, so start it over.
+        voice_restart = (self.state == "running" and bool({"target", "voice", "tts"} & set(changed))
+                         or self.state == "starting" and restart_required)
         if voice_restart:
             self.restart()
         return restart_required and not voice_restart
@@ -1574,10 +1582,16 @@ class AudioEncoder:
 encoder = AudioEncoder()
 
 
-def heartbeat():
+def heartbeat(app_pid=None):
     """Keeps the console's meters moving without the pipeline having to push them."""
     while True:
         time.sleep(.5)
+        if app_pid and os.getppid() != app_pid:
+            # The Mac app crashed or was force-quit. Left alone, this would keep the microphone
+            # and the port, and the app could not start again.
+            print("!! the app is gone; stopping", flush=True)
+            os.kill(os.getpid(), signal.SIGTERM)
+            return
         try:
             pipeline.check_mic()      # not gated on a console being open: the mic dying
             if events.count():        # is worth noticing whether anyone is watching or not
@@ -2009,6 +2023,7 @@ def main():
                     help="HTTP port to listen on (default: %(default)s)")
     args = ap.parse_args()
     HTTP_PORT = args.port
+    app_pid = os.getppid() if "INPLACE_READY_FILE" in os.environ else None
 
     # The default action for both of these kills the interpreter outright, skipping the
     # cleanup below and orphaning ffmpeg and the pipeline. launchd sends TERM; closing the
@@ -2029,7 +2044,7 @@ def main():
         segno.make(url).terminal(compact=True)
     try:
         encoder.ensure()
-        threading.Thread(target=heartbeat, daemon=True).start()
+        threading.Thread(target=heartbeat, args=(app_pid,), daemon=True).start()
         if not args.no_start:
             pipeline.start()
         if BUNDLED and (marker := os.environ.pop("INPLACE_READY_FILE", None)):

@@ -71,11 +71,8 @@ def dependencies(paths, targets):
                 yield binary, command, line.strip()[5:].split(" (offset")[0]
 
 
-def relocate(runtime, targets):
-    """Copy transitive Homebrew libraries and point each Mach-O binary at its bundled copy."""
-    lib = runtime / "lib"
-    pending = list((runtime / "bin").iterdir())
-    pending.extend(p for p in lib.rglob("*") if p.suffix in (".so", ".dylib") and not p.is_symlink())
+def relocate(pending, lib, targets):
+    """Copy transitive Homebrew libraries into lib and point each Mach-O binary at its bundled copy."""
     changes = {}
     originals = {}
     while pending:
@@ -140,8 +137,8 @@ def build_mp3_encoder(contents, targets):
         "-Wl,-rpath,@executable_path/../Frameworks",
         "-o", str(helper), env=env)
 
-    # Record minos from both helper and libmp3lame.
-    list(dependencies([helper, lame_dst], targets))
+    # Homebrew's libmp3lame links libmpg123, which the App Sandbox cannot load from /opt/homebrew.
+    relocate([helper, lame_dst], frameworks, targets)
     run("codesign", "--force", "--sign", "-", helper)
     return helper
 
@@ -208,7 +205,10 @@ def copy_runtime(venv, runtime, targets, *, patch_s2s=False):
         ktext = kpipe.read_text()
         assert old in ktext, "Unexpected kokoro/pipeline.py layout for espeak fallback patch"
         kpipe.write_text(ktext.replace(old, new, 1))
-    relocate(runtime, targets)
+    lib = runtime / "lib"
+    relocate([*(runtime / "bin").iterdir(),
+              *(p for p in lib.rglob("*") if p.suffix in (".so", ".dylib") and not p.is_symlink())],
+             lib, targets)
     run(runtime / "bin/python", "-I", "-B", "-c",
         "import sys, ssl, pathlib; assert all(pathlib.Path(p).is_relative_to(sys.argv[1]) for p in sys.path)", runtime)
 

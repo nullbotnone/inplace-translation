@@ -61,7 +61,7 @@
   const refreshStyle = (value) => {
     style = value;
     CaptionStyle.apply(cap, src, value);
-    fit();
+    resplit();
   };
   // Set from the console, which floats this page in a frame with no controls of its own.
   addEventListener("storage", (event) => {
@@ -120,7 +120,7 @@
     const parts = [];
     while (text) {
       out.textContent = text;
-      if (fits()) { parts.push(text); break; }
+      if (fits()) { parts.push({text, rest: text}); break; }
       let lo = 1, hi = text.length;            // the longest prefix that fits is lo chars
       while (hi - lo > 1) {
         const n = (lo + hi) >> 1;
@@ -130,7 +130,7 @@
       let cut = lo;
       while (cut > lo / 2 && !BREAK.test(text[cut - 1])) cut--;
       if (cut <= lo / 2) cut = lo;
-      parts.push(text.slice(0, cut).trim());
+      parts.push({text: text.slice(0, cut).trim(), rest: text});
       text = text.slice(cut).trim();
     }
     return parts;
@@ -148,12 +148,37 @@
   } catch (error) { console.error("Bad subtitle event", error); } };
   const PIECE_MS = 5000, MIN_READ_MS = 2500;
   const queue = [];
-  let showTimer, showAt, shownAt, shownId;
+  let showTimer, showAt, shownAt, shownId, shownPiece;
+  // Re-split what is on screen and waiting, so a size change applies at once. Otherwise a
+  // long caption, already filling the window, could not grow until the next one arrived.
+  const resplit = () => {
+    if (!shownPiece) return fit();
+    const starts = [shownPiece];
+    for (const piece of queue) if (piece.line !== starts.at(-1).line) starts.push(piece);
+    const [first, ...rest] = starts.flatMap((piece) => {
+      src.textContent = $("showsrc").checked ? piece.src : "";
+      return pieces(piece.rest).map((part) => ({...piece, ...part}));
+    });
+    shownPiece = first;
+    queue.splice(0, queue.length, ...rest);
+    src.textContent = $("showsrc").checked ? first.src : "";
+    out.textContent = first.text;
+    fit();
+    if (queue.length && showTimer === undefined) {
+      clearTimeout(clearTimer);
+      showAt = performance.now() + PIECE_MS;
+      showTimer = setTimeout(show, PIECE_MS);
+    } else if (!queue.length && showTimer !== undefined) {
+      clearTimeout(showTimer); showTimer = showAt = undefined;
+      clearTimer = setTimeout(clearCaption, Math.max(0, shownAt + CLEAR_AFTER_MS - performance.now()));
+    }
+  };
   const traceCaptions = /[?&]timings=1(?:&|$)/.test(location.search);
   const show = () => {
     showTimer = showAt = undefined;
     const piece = queue.shift();
     if (!piece) return;
+    shownPiece = piece;
     originalText = piece.src;
     src.textContent = $("showsrc").checked ? originalText : "";
     out.textContent = piece.text;
@@ -170,7 +195,7 @@
   };
   const clearCaption = () => {
     originalText = src.textContent = out.textContent = "";
-    shownAt = shownId = undefined;
+    shownAt = shownId = shownPiece = undefined;
   };
   es.addEventListener("caption-revoked", (event) => { try {
     const {id} = JSON.parse(event.data);
@@ -194,7 +219,7 @@
     [src.textContent, out.textContent, cap.style.fontSize] = shown;
     const continuesShown = line.id != null && line.id === shownId;
     if (line.id == null || queue[0]?.line.id !== line.id) queue.length = 0;
-    queue.push(...parts.map((text) => ({ line, src: original, text })));
+    queue.push(...parts.map((part) => ({ line, src: original, ...part })));
     if (shownAt === undefined) show();
     else {
       const now = performance.now();

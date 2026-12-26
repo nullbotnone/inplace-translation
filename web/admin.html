@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" href="/app-icon.png" type="image/png">
 <link rel="stylesheet" href="/caption-style.css">
-<title>In-place Translation · Console</title>
+<title>Inplace Translation · Console</title>
 <style>
   :root{
     color-scheme:dark;
@@ -200,7 +200,7 @@
 <header>
   <img class="mark" src="/app-icon.png" alt="">
   <div class="brand">
-    <h1 data-zh="实时翻译控制台" data-tw="即時翻譯控制台" data-en="In-place Translation"></h1>
+    <h1 data-zh="实时翻译控制台" data-tw="即時翻譯控制台" data-en="Inplace Translation"></h1>
     <p data-zh="现场翻译运行与监听" data-tw="現場翻譯執行與監聽"
        data-en="Live translation control and monitoring"></p>
   </div>
@@ -547,6 +547,7 @@ let restartPending = false;
 let linkLost = false;
 let busyAction = null;
 let presets = [], appearance;
+let deviceError = "";        // from /api/devices, shown until a rescan succeeds
 let qrUrl = null;            // the URL the QR on screen actually encodes
 const t = (key) => STR[lang][key];
 
@@ -706,7 +707,8 @@ function paint() {
   const silent = s.level < .02 && s.quiet_s >= 10;
   const micState = !translating ? t("micprompt") : silent ? t("micsilent")
     : s.level < .02 ? t("micprompt") : s.level > .92 ? t("micclip") : t("micgood");
-  $("levelhint").textContent = micState;
+  $("levelhint").textContent = deviceError || micState;
+  $("levelhint").className = "hint" + (deviceError ? " warn" : "");
   $("micbrief").textContent = !translating ? t("micstandby") : silent ? t("micnone")
     : s.level < .02 ? t("micquiet") : s.level > .92 ? t("micloud") : t("micokbrief");
 
@@ -861,7 +863,13 @@ $("topic").addEventListener("keydown", (event) => {
 
 CFG.forEach((key) => $(key).addEventListener("change", () => {
   const el = $(key);
-  let value = el.type === "number" ? Number(el.value) : el.value;
+  let value = el.value;
+  if (el.type === "number") {
+    // The bridge ignores a value outside its limits, so show the one that will be saved.
+    value = value === "" ? current.config[key]
+      : Math.round(Math.min(Number(el.max), Math.max(Number(el.min), Number(value))));
+    el.value = value;
+  }
   if (key === "device") value = el.value === "" ? null : el.value;
   saveSettings({ [key]: value });
 }));
@@ -899,10 +907,10 @@ loadGlossary("/api/glossary").then(({ text }) => {
 const loadDevices = () =>
   fetch("/api/devices").then((r) => r.json()).then(({ devices, error }) => {
     deviceList = devices;
+    deviceError = error;
     render();
     // render() restores whatever was selected; the saved mic wins on the first load
     if (current) $("device").value = current.config.device ?? "";
-    if (error) { $("levelhint").textContent = error; $("levelhint").className = "hint warn"; }
   });
 
 loadDevices();

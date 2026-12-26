@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -49,7 +50,7 @@ def replay(source, target, fixture):
     global pcm
     ready.clear()
     pcm = subprocess.check_output([
-        "ffmpeg", "-loglevel", "error", "-i", str(fixture),
+        os.environ["TEST_FFMPEG"], "-loglevel", "error", "-i", str(fixture),
         "-af", "silenceremove=start_periods=1:start_threshold=-40dB:start_silence=0.2",
         "-t", "8", "-ar", "16000", "-ac", "1", "-f", "s16le", "pipe:1"])
     bridge.pipeline.cfg.update(source=source, target=target, voice=bridge.DEFAULT_VOICE["kokoro"][target])
@@ -78,10 +79,28 @@ def replay(source, target, fixture):
         else:
             raise AssertionError("Timed out waiting for translation")
     bridge.pipeline.stop()
-    decoded = subprocess.check_output(["ffmpeg", "-v", "error", "-i", output, "-f", "s16le", "pipe:1"])
+    decoded = subprocess.check_output([os.environ["TEST_FFMPEG"], "-v", "error", "-i", output, "-f", "s16le", "pipe:1"])
     assert max(map(abs, array.array("h", decoded))) > 200, "Silent listener stream"
     print(f"Passed {source} → {target} with timed captions and decoded MP3 audio")
     return output
+
+
+def unsandbox(app, tmp):
+    """Make a disposable copy of the app runnable from a shell, with its data in tmp."""
+    contents = app / "Contents"
+    resources = contents / "Resources"
+    # Direct CLI execution of helpers with com.apple.security.inherit aborts outside
+    # a sandboxed parent app. Strip entitlements on the disposable test copy only.
+    for helper in (contents / "Helpers/inplace-mp3",
+                   resources / "runtime/bin/python",
+                   resources / "omni/bin/python"):
+        subprocess.run(["codesign", "--force", "--sign", "-", helper], check=True)
+    # The app limits PATH to its own tools, so hand the test its decoder by full path.
+    env = dict(os.environ, TEST_FFMPEG=shutil.which("ffmpeg"), INPLACE_DATA_DIR=tmp, PATH="/usr/bin:/bin",
+               PYTHONNOUSERSITE="1", PYTHONDONTWRITEBYTECODE="1", PYTHONUNBUFFERED="1")
+    subprocess.run([resources / "runtime/bin/python", "-Bs", resources / "model_setup.py", "--default"],
+                   env=env, cwd=tmp, check=True)
+    return env
 
 
 def check():
@@ -145,16 +164,11 @@ if __name__ == "__main__":
                 )
             assert (resources / "Assets.car").is_file(), "Assets.car missing (actool)"
             assert (contents / "Helpers/inplace-mp3").is_file(), "LGPL mp3 helper missing"
-            # Direct CLI execution of helpers with com.apple.security.inherit aborts outside
-            # a sandboxed parent app. Strip entitlements on the disposable test copy only.
-            for helper in (contents / "Helpers/inplace-mp3",
-                           resources / "runtime/bin/python",
-                           resources / "omni/bin/python"):
-                subprocess.run(["codesign", "--force", "--sign", "-", helper], check=True)
-            env = dict(os.environ, INPLACE_DATA_DIR=tmp, PATH="/usr/bin:/bin",
-                       PYTHONNOUSERSITE="1", PYTHONDONTWRITEBYTECODE="1", PYTHONUNBUFFERED="1")
-            subprocess.run([resources / "runtime/bin/python", "-Bs", resources / "model_setup.py", "--default"],
-                           env=env, cwd=tmp, check=True)
+            # The sandbox blocks Homebrew, but this unsandboxed test would load from it unnoticed.
+            linked = subprocess.check_output(
+                ["otool", "-L", contents / "Helpers/inplace-mp3", *(contents / "Frameworks").glob("*.dylib")], text=True)
+            assert "/opt/homebrew" not in linked and "/usr/local" not in linked, linked
+            env = unsandbox(app, tmp)
             assert (Path(tmp) / "silero_vad.jit").is_file(), "Verified Silero VAD data missing"
             assert not list((Path(tmp) / "english-3.8.0").rglob("*.py")), "Downloaded .py code found"
             env["HF_HUB_OFFLINE"] = "1"

@@ -563,6 +563,7 @@ assert p1.cfg["device"] == "AirPods Pro"
 # because the built-in microphone beats no translation at all
 class FakeSD:
     opened = None
+    _terminate = _initialize = staticmethod(lambda: None)
     @staticmethod
     def query_devices(): return [{"name": "MacBook Pro Microphone", "max_input_channels": 1}]
     @staticmethod
@@ -731,6 +732,24 @@ p3.mic, p3.last_cb = still, time.monotonic()
 p3.check_mic()
 assert p3.mic is still, "silence was mistaken for a dead microphone"
 
+# PortAudio keeps listing a device that has gone until it is restarted. Losing the chosen
+# microphone must fall back to the default, not retry the missing one and give up.
+class Unplugged(FakeSD):
+    names = ["AirPods", "MacBook Pro Microphone"]
+    @staticmethod
+    def _initialize(): Unplugged.names = ["MacBook Pro Microphone"]
+    @staticmethod
+    def query_devices(): return [{"name": n, "max_input_channels": 1} for n in Unplugged.names]
+    @staticmethod
+    def RawInputStream(**kw):
+        if kw["device"] == "AirPods": raise OSError("device unavailable")
+        return FakeSD.RawInputStream(**kw)
+sys.modules["sounddevice"] = Unplugged
+p3.cfg["device"], p3.mic, p3.last_cb = "AirPods", DeadMic(), 0.0
+p3.check_mic()
+assert p3.state == "running" and FakeSD.opened is None, f"no fallback: {p3.state} {p3.detail}"
+p3.cfg["device"] = None
+
 # and when it cannot be reopened at all, say so instead of translating silence forever
 class NoDevices:
     @staticmethod
@@ -796,6 +815,17 @@ hb.start(); time.sleep(1.6); bridge.pipeline = saved_pipeline
 assert len(beats) >= 2, f"the heartbeat died on the first exception: {len(beats)} beats"
 p3.state, p3.ws, p3.mic = "stopped", None, None
 del sys.modules["sounddevice"]
+
+# A phone's page outlives an app restart, so line ids must not begin again at 1.
+assert bridge.turns > 1_000_000_000_000, "line ids would collide with those from the last run"
+
+# If the app that launched the bridge dies, the bridge must go too: it holds the microphone.
+import signal
+sent = []
+real_kill, bridge.os.kill = bridge.os.kill, lambda pid, sig: sent.append((pid, sig))
+bridge.heartbeat(app_pid=-1)                # returns only because the parent is not the app
+bridge.os.kill = real_kill
+assert sent == [(bridge.os.getpid(), signal.SIGTERM)], sent
 
 # The writer hands a broken FFmpeg pipe back to the encoder owner for recovery.
 import os

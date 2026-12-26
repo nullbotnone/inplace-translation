@@ -73,6 +73,24 @@ assert.equal(styled.ids.cap.style.color,'#ffffff');
 assert.equal(styled.ids.cap.style.textAlign,'center');
 assert.equal(parseFloat(styled.ids.cap.style.fontSize),base);
 
+// A long caption already fills the window, so a larger size must re-split it at once.
+const resized = projector();
+const {cap: box, out: words} = resized.ids;
+Object.defineProperty(words, 'offsetHeight', {get: () => {
+  const font = parseFloat(box.style.fontSize);
+  return Math.floor(Math.ceil(words.textContent.length * font / 4000) * font * 1.2);
+}});
+resized.caption('The light shines in the darkness.', 'long');
+assert.equal(words.textContent, 'The light shines in the darkness.');
+resized.appearance({size:140});
+assert.ok(Math.abs(parseFloat(box.style.fontSize) - 1.4 * base) < 1, 'size change waited for the next caption');
+const seen = [words.textContent];
+for (let i = 0; i < 3; i++) { resized.advance(5000); seen.push(words.textContent); }
+assert.equal([...new Set(seen)].join(' '), 'The light shines in the darkness.', 'resizing lost words');
+resized.appearance({size:60});
+resized.advance(20000);
+assert.equal(words.textContent, '', 'a resized caption must still clear');
+
 const bilingual = projector();
 bilingual.caption('Open the window.', 'window', '打开窗户。');
 assert.equal(bilingual.ids.src.textContent, '');

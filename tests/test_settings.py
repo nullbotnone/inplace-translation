@@ -57,6 +57,17 @@ class SettingsTest(unittest.TestCase):
                 self.assertEqual(bridge.Pipeline().cfg["topic"], topic)
                 pipeline.ws.send.reset_mock()
 
+    def test_changes_while_models_load_restart_the_launch(self):
+        pipeline = bridge.Pipeline()
+        with patch.object(pipeline, "restart") as restart:
+            for change, restarts in (({"target": "en"}, 1), ({"source": "zh"}, 2), ({"lead_ms": 650}, 2)):
+                pipeline.state = "starting"
+                self.assertFalse(pipeline.update(change))
+                self.assertEqual(restart.call_count, restarts, change)
+            pipeline.state = "running"
+            self.assertTrue(pipeline.update({"chat_size": 4}))
+            self.assertEqual(restart.call_count, 2)
+
     def test_interrupted_replacement_keeps_saved_and_active_settings(self):
         raw = b'{"source":"zh","target":"en","device":null}\n'
         self.path.write_bytes(raw)

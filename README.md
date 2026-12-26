@@ -18,7 +18,7 @@ or take a direct feed from the venue's mixer. Plug the Mac into power for long s
 
 ## Install the Mac app
 
-Drag **In-place Translation.app** to Applications and open it. The app includes
+Drag **InplaceTranslation.app** to Applications and open it. The app includes
 the operator console, Python runtimes, and FFmpeg. Choose a download on first launch.
 
 - **Download Essentials** needs about 4 GB and covers English ↔ Chinese translation
@@ -31,7 +31,7 @@ To change the selection later, choose **Translation → Choose Models on Next La
 and reopen the app. Allow microphone and local network access when macOS asks.
 
 The app saves settings, glossary, caption certificate, and `translation.log` under
-`~/Library/Application Support/In-place Translation/`. Use **Translation → Open Data
+`~/Library/Containers/app.slashai.inplace-translation/Data/Library/Application Support/InplaceTranslation/`. Use **Translation → Open Data
 Folder** to find them. To bring settings over from the Terminal version, quit both
 and copy `config.json` and `glossary.txt` there. The app reuses the standard model
 caches. Run one translator at a time on the Mac.
@@ -41,7 +41,7 @@ The [technical guide](TECHNICAL_GUIDE.md) covers the Terminal and launchd option
 
 ## Start a session
 
-1. Open **In-place Translation.app** and allow microphone access.
+1. Open **InplaceTranslation.app** and allow microphone access.
 2. Choose **Spoken language** and **Translate to** under **Languages**.
 3. Optionally enter a **Topic**, such as `Battery design workshop`. Press Return or
    click outside the field to save it. The topic helps the model interpret words

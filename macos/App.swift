@@ -1,5 +1,6 @@
 import AppKit
 import AVFoundation
+import SwiftUI
 import WebKit
 
 // A titleless window still needs a key equivalent for Close Window and a drag surface.
@@ -17,13 +18,10 @@ final class CaptionSurface: NSView {
     private var resizeStart: (point: NSPoint, frame: NSRect)?
     private let edge: CGFloat = 6
 
-    init(webView: WKWebView, size: NSSize) {
+    init(webView: NSView, size: NSSize) {
         super.init(frame: NSRect(origin: .zero, size: size))
         webView.frame = bounds
         webView.autoresizingMask = [.width, .height]
-        webView.underPageBackgroundColor = .clear
-        webView.wantsLayer = true
-        webView.layer?.backgroundColor = NSColor.clear.cgColor
         addSubview(webView)
 
         dismiss.title = ""
@@ -127,7 +125,7 @@ final class TranslationApp: NSObject, NSApplicationDelegate, NSWindowDelegate, W
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         setupMenus()
-        window.title = "InplaceTranslation"
+        window.title = "Inplace Translation"
         window.minSize = NSSize(width: 620, height: 460)
         window.delegate = self
         window.center()
@@ -148,10 +146,10 @@ final class TranslationApp: NSObject, NSApplicationDelegate, NSWindowDelegate, W
         let menu = NSMenu()
 
         let appMenu = NSMenu()
-        appMenu.addItem(withTitle: "About InplaceTranslation",
+        appMenu.addItem(withTitle: "About Inplace Translation",
                         action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "Hide InplaceTranslation",
+        appMenu.addItem(withTitle: "Hide Inplace Translation",
                         action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         let hideOthers = appMenu.addItem(withTitle: "Hide Others",
                                          action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
@@ -159,7 +157,7 @@ final class TranslationApp: NSObject, NSApplicationDelegate, NSWindowDelegate, W
         appMenu.addItem(withTitle: "Show All",
                         action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "Quit InplaceTranslation",
+        appMenu.addItem(withTitle: "Quit Inplace Translation",
                         action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         menu.addItem(withTitle: appMenu.title, action: nil, keyEquivalent: "").submenu = appMenu
 
@@ -192,7 +190,7 @@ final class TranslationApp: NSObject, NSApplicationDelegate, NSWindowDelegate, W
         menu.addItem(withTitle: windows.title, action: nil, keyEquivalent: "").submenu = windows
 
         let help = NSMenu(title: "Help")
-        help.addItem(withTitle: "InplaceTranslation Guide", action: #selector(openHelp), keyEquivalent: "?").target = self
+        help.addItem(withTitle: "Inplace Translation Guide", action: #selector(openHelp), keyEquivalent: "?").target = self
         help.addItem(withTitle: "Privacy Policy", action: #selector(openPrivacyPolicy), keyEquivalent: "").target = self
         menu.addItem(withTitle: help.title, action: nil, keyEquivalent: "").submenu = help
 
@@ -402,12 +400,23 @@ final class TranslationApp: NSObject, NSApplicationDelegate, NSWindowDelegate, W
             case .authorized:
                 break
             default:
-                status("Allow InplaceTranslation in System Settings → Privacy & Security → Microphone, then try again.", recover: true)
+                status("Allow Inplace Translation in System Settings → Privacy & Security → Microphone, then try again.", recover: true)
                 return
             }
         }
         status("Starting the translation console…", busy: true)
         launch(script: "bridge.py", arguments: noStart ? ["--no-start"] : [])
+    }
+
+    /// The log includes transcripts. Keep only the most recent part, starting on a whole line.
+    private func trimLog(_ log: FileHandle, limit: UInt64 = 256 * 1024) throws {
+        let end = try log.seekToEnd()
+        guard end > limit else { return }
+        try log.seek(toOffset: end - limit)
+        let tail = try log.readToEnd() ?? Data()
+        let start = tail.firstIndex(of: 0x0A).map { $0 + 1 } ?? tail.startIndex
+        try log.truncate(atOffset: 0)
+        try log.write(contentsOf: tail[start...])
     }
 
     private func launch(script: String, arguments: [String]) {
@@ -431,9 +440,9 @@ final class TranslationApp: NSObject, NSApplicationDelegate, NSWindowDelegate, W
             if !files.fileExists(atPath: logURL.path) {
                 try Data().write(to: logURL, options: .withoutOverwriting)
             }
-            let log = try FileHandle(forWritingTo: logURL)
+            let log = try FileHandle(forUpdating: logURL)
             defer { try? log.close() }
-            try log.seekToEnd()
+            try trimLog(log)
             try log.write(contentsOf: Data("\n=== App started \(Date()) ===\n".utf8))
             if preparing {
                 let progress = Pipe()
@@ -520,7 +529,23 @@ final class TranslationApp: NSObject, NSApplicationDelegate, NSWindowDelegate, W
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         if sender === captionWindow { return true }
-        NSApp.terminate(nil)
+        guard window.contentView === console else {
+            NSApp.terminate(nil)
+            return false
+        }
+        // Closing this window ends the session for every listener, so ask while one is live.
+        console.evaluateJavaScript("['running', 'degraded'].includes(current?.state)") { live, _ in
+            guard live as? Bool == true else { return NSApp.terminate(nil) }
+            guard self.window.attachedSheet == nil else { return }
+            let alert = NSAlert()
+            alert.messageText = "Stop translating and quit?"
+            alert.informativeText = "Closing this window ends live audio and captions for everyone listening."
+            alert.addButton(withTitle: "Stop and Quit")
+            alert.addButton(withTitle: "Keep Translating").keyEquivalent = "\u{1b}"
+            alert.beginSheetModal(for: self.window) { response in
+                if response == .alertFirstButtonReturn { NSApp.terminate(nil) }
+            }
+        }
         return false
     }
 
@@ -532,15 +557,28 @@ final class TranslationApp: NSObject, NSApplicationDelegate, NSWindowDelegate, W
 
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        guard action.request.url == baseURL.appendingPathComponent("captions") else { return nil }
+        guard action.request.url == baseURL.appendingPathComponent("captions") else {
+            // The listener link opens in the default browser.
+            if let url = action.request.url, ["http", "https"].contains(url.scheme) {
+                NSWorkspace.shared.open(url)
+            }
+            return nil
+        }
         if let existing = captionWindow, existing.isVisible {
             existing.makeKeyAndOrderFront(nil)
             return nil
         }
-        configuration.userContentController.addUserScript(WKUserScript(
-            source: "if(location.pathname === '/captions') window.nativeCaptions = true;",
+        // WKWebView has no public way to drop its opaque canvas, which hid the background
+        // opacity setting. SwiftUI's WebView does. Both use the default data store, so the
+        // caption page still receives the console's style changes as storage events.
+        var captionConfiguration = WebPage.Configuration()
+        captionConfiguration.userContentController.addUserScript(WKUserScript(
+            source: "window.nativeCaptions = true;",
             injectionTime: .atDocumentStart, forMainFrameOnly: true))
-        let captions = WKWebView(frame: .zero, configuration: configuration)
+        let page = WebPage(configuration: captionConfiguration)
+        page.load(URLRequest(url: baseURL.appendingPathComponent("captions")))
+        let captions = NSHostingView(rootView: WebView(page).webViewContentBackground(.hidden))
+        captions.sizingOptions = []
         let size = NSSize(width: 900, height: 180)
         let panel = CaptionWindow(contentRect: NSRect(origin: .zero, size: size),
                                   styleMask: [.borderless, .resizable, .closable],
@@ -552,6 +590,8 @@ final class TranslationApp: NSObject, NSApplicationDelegate, NSWindowDelegate, W
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = false
+        // Set explicitly, or clicks fall through wherever the background is fully transparent.
+        panel.ignoresMouseEvents = false
         panel.contentView = CaptionSurface(webView: captions, size: size)
         panel.level = .floating
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
@@ -559,7 +599,7 @@ final class TranslationApp: NSObject, NSApplicationDelegate, NSWindowDelegate, W
         panel.setFrameAutosaveName("FloatingCaptions")
         panel.makeKeyAndOrderFront(nil)
         captionWindow = panel
-        return captions
+        return nil
     }
 }
 
