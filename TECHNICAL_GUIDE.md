@@ -1,4 +1,4 @@
-# In-place Translation: technical and operations guide
+# Inplace Translation: technical and operations guide
 
 For the Mac app and first-run setup, start with the
 [README](README.md). This guide keeps the implementation notes, projector captions, tuning

@@ -8,7 +8,7 @@
 <title>实时翻译｜slashai.app</title>
 <meta name="description" content="在 Mac 上实时翻译中英文语音。适用于会议、课堂和演讲，支持同步字幕和手机收听。" />
 <meta property="og:type" content="website" />
-<meta property="og:title" content="实时翻译 · In-place Translation" />
+<meta property="og:title" content="实时翻译 · Inplace Translation" />
 <meta property="og:description" content="在一台 Mac 上完成中英文语音翻译。听众扫码即可收听译文、阅读字幕。" />
 <meta property="og:url" content="https://slashai.app/inplace-translation/" />
 <meta property="og:site_name" content="slashai.app" />
@@ -22,7 +22,7 @@
     <span class="brand-mark" aria-hidden="true">
       <svg viewBox="0 0 32 32"><path d="M16 2.5c1.15 7.35 3.15 9.95 8.9 13.5-5.75 3.55-7.75 6.15-8.9 13.5-1.15-7.35-3.15-9.95-8.9-13.5 5.75-3.55 7.75-6.15 8.9-13.5Z" /></svg>
     </span>
-    <span>slashai<span class="brand-dim">.app</span><span class="brand-sep"> / </span><span class="brand-here" data-zh="实时翻译" data-tw="即時翻譯" data-en="In-place Translation"></span></span>
+    <span>slashai<span class="brand-dim">.app</span><span class="brand-sep"> / </span><span class="brand-here" data-zh="实时翻译" data-tw="即時翻譯" data-en="Inplace Translation"></span></span>
   </a>
   <nav class="nav-links" aria-label="Primary">
     <a href="#how" data-zh="工作原理" data-tw="工作原理" data-en="How it works"></a>
@@ -408,7 +408,7 @@ rm -f ~/.cache/piper-voices/zh_CN-huayan-medium.onnx \
      language and theme carry across slashai.app pages. */
   const LANGS = ["zh", "tw", "en"];
   const HTML_LANG = { zh: "zh-CN", tw: "zh-TW", en: "en" };
-  const TITLE = { zh: "实时翻译｜slashai.app", tw: "即時翻譯｜slashai.app", en: "In-place Translation | slashai.app" };
+  const TITLE = { zh: "实时翻译｜slashai.app", tw: "即時翻譯｜slashai.app", en: "Inplace Translation | slashai.app" };
   const store = {
     get(key, fallback) {
       try { const v = localStorage.getItem("slashai." + key); return v === null ? fallback : JSON.parse(v); }

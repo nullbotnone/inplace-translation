@@ -1,4 +1,4 @@
-# App Store Connect Listing Copy — In-place Translation
+# App Store Connect Listing Copy — Inplace Translation
 
 Ready-to-paste metadata for **App Store Connect** (macOS), verified against Apple's character limits.
 
@@ -25,13 +25,13 @@ Live English ↔ Mandarin Chinese speech translation on Apple Silicon. Float bil
 ```
 speech,translator,chinese,mandarin,captions,subtitles,interpreter,meeting,lecture,offline,local,ai
 ```
-*(Note: "In-place", "Translation", "Live", "English" are already indexed from App Name + Subtitle, so they are omitted from Keywords to maximize search coverage.)*
+*(Note: "Inplace", "Translation", "Live", "English" are already indexed from App Name + Subtitle, so they are omitted from Keywords to maximize search coverage.)*
 
 ### Description *(limit: 4,000 chars)*
 ```
 Translate live spoken English and Mandarin Chinese directly on your Apple Silicon Mac—with zero cloud audio uploads and no subscription fees.
 
-Built for lectures, team meetings, conferences, workshops, and community events, In-place Translation listens to your Mac microphone or audio interface, transcribes and translates speech locally, floats customizable bilingual captions over your slides, and streams synchronized translated voice and subtitles to listeners on the same local network.
+Built for lectures, team meetings, conferences, workshops, and community events, Inplace Translation listens to your Mac microphone or audio interface, transcribes and translates speech locally, floats customizable bilingual captions over your slides, and streams synchronized translated voice and subtitles to listeners on the same local network.
 
 PRIVACY-FIRST & ON-DEVICE
 • All voice activity detection, speech recognition (Whisper), translation (Qwen3), and voice synthesis (Kokoro & Qwen3-TTS) run locally on your Apple Silicon Mac.
@@ -74,7 +74,7 @@ REQUIREMENTS
 ```
 Inplace Translation
 ```
-*(Or localized: `实时翻译 · In-place` — 15 chars)*
+*(Or localized: `实时翻译 · Inplace` — 14 chars)*
 
 ### Subtitle *(limit: 30 chars · actual: 18 chars)*
 ```
@@ -95,7 +95,7 @@ Inplace Translation
 ```
 在 Apple 芯片 Mac 上直接进行中英文实时语音翻译，无需上传云端，无订阅费用。
 
-专为演讲、团队会议、课堂、研讨会与社区活动打造。In-place Translation 从 Mac 麦克风或音频接口采集人声，在本地完成语音识别、翻译与语音合成，可在幻灯片上方叠加无边框双语悬浮字幕，并让同一局域网内的听众通过手机扫码收听同步译文语音与字幕。
+专为演讲、团队会议、课堂、研讨会与社区活动打造。Inplace Translation 从 Mac 麦克风或音频接口采集人声，在本地完成语音识别、翻译与语音合成，可在幻灯片上方叠加无边框双语悬浮字幕，并让同一局域网内的听众通过手机扫码收听同步译文语音与字幕。
 
 本地运行，保护隐私
 • 语音检测、Whisper 语音识别、Qwen3 翻译与 Kokoro / Qwen3-TTS 语音合成均在本地运行。
@@ -142,7 +142,7 @@ Inplace Translation
 
 ### App Review Information — Notes
 ```
-In-place Translation performs on-device English ↔ Mandarin Chinese live speech translation on Apple Silicon Macs (16 GB+ unified memory recommended).
+Inplace Translation performs on-device English ↔ Mandarin Chinese live speech translation on Apple Silicon Macs (16 GB+ unified memory recommended).
 
 Testing steps:
 1. On first launch, click "Download Essentials (~4 GB)" to download the local Whisper, Qwen3 4B, and Kokoro model weights into the app's sandboxed container (internet required for initial download; translation then runs offline).

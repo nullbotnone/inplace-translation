@@ -1,6 +1,6 @@
 # Mac App Store Submission Guide
 
-This guide covers everything needed to sign, package, validate, and submit **In-place Translation** to the Mac App Store.
+This guide covers everything needed to sign, package, validate, and submit **Inplace Translation** to the Mac App Store.
 
 ## 1. What Is Already Prepared in This Repository
 
@@ -89,7 +89,7 @@ Model weights downloaded on demand by the user are permissive (Whisper MIT, Qwen
   3. Listener QR code & mobile subtitle view
   4. Glossary presets & Caption appearance customization
 - **App Review Notes (copy & adapt):**
-  > In-place Translation runs on-device live English ↔ Mandarin Chinese speech translation on Apple Silicon Macs (16 GB+ unified memory recommended).
+  > Inplace Translation runs on-device live English ↔ Mandarin Chinese speech translation on Apple Silicon Macs (16 GB+ unified memory recommended).
   >
   > 1. On first launch, click **Download Essentials (~4 GB)** to download the local Whisper, Qwen3 4B, and Kokoro model weights into the app's sandboxed container (requires internet access for the initial download; translation then runs offline).
   > 2. Allow **Microphone** access when prompted.

@@ -1,4 +1,4 @@
-# Build In-place Translation for Apple Silicon
+# Build Inplace Translation for Apple Silicon
 
 Install Xcode Command Line Tools and Homebrew on the build Mac. From the repository root,
 create the two environments below. The audio-in engine uses a different MLX version.

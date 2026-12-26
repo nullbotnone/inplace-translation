@@ -1,4 +1,4 @@
-# In-place Translation
+# Inplace Translation
 
 Translate live speech between English and Mandarin Chinese on an Apple Silicon Mac.
 Use it for a lecture, a team meeting, a conference, or a community event. The app
