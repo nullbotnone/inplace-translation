@@ -19,18 +19,18 @@ nested binaries. For Mac App Store signing and `.pkg` packaging, see
 [APP_STORE.md](APP_STORE.md) and [package_mas.sh](package_mas.sh).
 
 Copy just that bundle to the destination Mac. The build prints the minimum macOS
-version required by its native libraries. This build requires macOS 27.2 or newer.
+version required by its native libraries. This build requires macOS 27.0 or newer.
 
 On first launch, **Download Essentials** prepares speech detection, language data,
 Whisper, Qwen3 4B, and all English and Mandarin Kokoro voices (about 4 GB).
-**Download All Models** also fetches both larger translators, Omni, Qwen3-TTS,
-and all six Piper voices (about 90 GB total). With Essentials, optional models
+**Download All Models** also fetches both larger translators, Omni, and Qwen3-TTS
+(about 90 GB total). With Essentials, optional models
 download when selected. To return to setup, choose **Translation → Choose Models
 on Next Launch** and reopen the app.
 
-The app reuses the local Hugging Face, Torch, NLTK, and Piper caches and stores
-English pronunciation data in Application Support. Check **Translation → Show Log**
-if a download fails.
+The sandboxed app stores downloaded models, NLTK data, Silero VAD, and English
+pronunciation data inside its own container. Use **Translation → Clear Downloaded
+Models…** to remove them, and check **Translation → Show Log** if a download fails.
 
 ## Test
 

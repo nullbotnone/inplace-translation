@@ -15,7 +15,7 @@ This guide covers everything needed to sign, package, validate, and submit **In-
   - Replaced `torch.hub.load("snakers4/silero-vad:master", ...)` with SHA-256 verified `silero_vad.jit` data-file loading in [model_setup.py](model_setup.py) and [run_pipeline.py](../run_pipeline.py).
   - Replaced wheel extraction onto `PYTHONPATH` with data-only spaCy extraction (explicitly excluding `.py`/`.pyc`/`.so`/`.dylib`) loaded via `spacy.load(data_dir)` in [run_pipeline.py](../run_pipeline.py).
 - **LGPL Audio Encoder (Replaced GPL FFmpeg):** [mp3_encoder.c](mp3_encoder.c) links dynamically against LGPL `libmp3lame.0.dylib` instead of bundling Homebrew's GPL FFmpeg and `libx264`/`libx265` codecs.
-- **Standard macOS Menus & Storage Management:** [App.swift](App.swift) provides standard `About`, `Hide`, `Hide Others`, `Show All`, `Window`, and `Help` (Guide + Privacy Policy) menus, an in-window first-launch model download UI, and **Translation → Clear Downloaded Models…** for sandboxed storage cleanup.
+- **Standard macOS Menus & Storage Management:** [App.swift](App.swift) provides standard `About`, `Check for Updates…`, `Hide`, `Hide Others`, `Show All`, `Window`, and `Help` (Guide + Privacy Policy) menus, an in-window first-launch model download UI, and **Translation → Clear Downloaded Models…** for sandboxed storage cleanup.
 - **Privacy Policy:** Ready at [docs/privacy.html](../docs/privacy.html) (publish to `https://slashai.app/inplace-translation/privacy.html`).
 
 ---

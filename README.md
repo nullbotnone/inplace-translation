@@ -7,7 +7,7 @@ audio and subtitles to listeners who scan a QR code. Speech processing stays on 
 
 ## What you need
 
-- An Apple Silicon Mac with at least 16 GB of unified memory (macOS 27.2 or later for this build)
+- An Apple Silicon Mac with at least 16 GB of unified memory (macOS 27.0 or later for this build)
 - About 8 GB of free space for the app and default models
 - Internet access during the first setup and when choosing new models
 - A microphone or audio interface
@@ -19,12 +19,12 @@ or take a direct feed from the venue's mixer. Plug the Mac into power for long s
 ## Install the Mac app
 
 Drag **InplaceTranslation.app** to Applications and open it. The app includes
-the operator console, Python runtimes, and FFmpeg. Choose a download on first launch.
+the operator console, Python runtimes, and an MP3 encoder. Choose a download on first launch.
 
 - **Download Essentials** needs about 4 GB and covers English ↔ Chinese translation
   with Whisper, Qwen3 4B, and all Kokoro voices. Other models download when selected.
 - **Download All Models** needs about 90 GB and also prepares Qwen3 8B, Qwen3.6 35B,
-  Omni, Qwen3-TTS, and every Piper voice for offline use.
+  Omni, and Qwen3-TTS for offline use.
 
 The app checks existing caches and downloads missing files. You can cancel and retry.
 To change the selection later, choose **Translation → Choose Models on Next Launch**
@@ -33,8 +33,9 @@ and reopen the app. Allow microphone and local network access when macOS asks.
 The app saves settings, glossary, caption certificate, and `translation.log` under
 `~/Library/Containers/app.slashai.inplace-translation/Data/Library/Application Support/InplaceTranslation/`. Use **Translation → Open Data
 Folder** to find them. To bring settings over from the Terminal version, quit both
-and copy `config.json` and `glossary.txt` there. The app reuses the standard model
-caches. Run one translator at a time on the Mac.
+and copy `config.json` and `glossary.txt` there. The sandboxed app stores downloaded
+models inside its own container; use **Translation → Clear Downloaded Models…** to
+remove them. Run one translator at a time on the Mac.
 
 The App Store version checks for a newer release at launch and offers to open the App
 Store, which installs it. To check yourself, choose **Inplace Translation → Check for
@@ -113,8 +114,8 @@ notes. Clear the editor and save to turn off the glossary.
   Clear them when switching subjects. You can also paste terms from the
   [general example](web/glossary.example.txt) and [optional Bible book names](examples/bible-books.txt).
 - **Model** defaults to Qwen3 4B on a 16 GB Mac. Larger models require more memory.
-- **Voice engine:** Kokoro is the default. Piper uses the CPU and is useful when GPU
-  contention causes gaps. Qwen3-TTS offers higher quality at lower speed.
+- **Voice engine:** Kokoro is the default. Qwen3-TTS offers higher quality at lower
+  speed. The Terminal version also supports Piper on the CPU when GPU contention causes gaps.
 - **Voice buffer:** start with 400 ms. The bridge automatically raises it after a voice
   underrun and gradually lowers the extra buffer after stable turns.
 
@@ -144,6 +145,8 @@ Changing the target language reloads the voice automatically. If the console sho
 
 ```bash
 python3 tests/check_macos_app.py       # after building, replays speech in both directions
+python3 tests/check_app_update.py      # App Store version check and update prompt logic
+python3 tests/test_model_setup.py      # model download coverage without network access
 python3 tests/benchmark_translation.py  # quit the app first, requires Essentials
 python3 tests/benchmark_translation.py --noise  # repeat with background noise
 python3.12 tests/check_launch_agent.py  # uses installed Homebrew FFmpeg; no agent or microphone

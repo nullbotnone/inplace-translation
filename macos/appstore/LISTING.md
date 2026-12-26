@@ -6,9 +6,9 @@ Ready-to-paste metadata for **App Store Connect** (macOS), verified against Appl
 
 ## English (U.S.) — Primary Localization
 
-### App Name *(limit: 30 chars · actual: 18 chars)*
+### App Name *(limit: 30 chars · actual: 19 chars)*
 ```
-InplaceTranslation
+Inplace Translation
 ```
 
 ### Subtitle *(limit: 30 chars · actual: 27 chars)*
@@ -70,9 +70,9 @@ REQUIREMENTS
 
 ## Simplified Chinese (`zh-Hans`) — Optional Secondary Localization
 
-### App Name *(limit: 30 chars · actual: 18 chars)*
+### App Name *(limit: 30 chars · actual: 19 chars)*
 ```
-InplaceTranslation
+Inplace Translation
 ```
 *(Or localized: `实时翻译 · In-place` — 15 chars)*
 
