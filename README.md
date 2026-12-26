@@ -36,6 +36,10 @@ Folder** to find them. To bring settings over from the Terminal version, quit bo
 and copy `config.json` and `glossary.txt` there. The app reuses the standard model
 caches. Run one translator at a time on the Mac.
 
+The App Store version checks for a newer release at launch and offers to open the App
+Store, which installs it. To check yourself, choose **Inplace Translation → Check for
+Updates…**.
+
 To build the app from this repository, see the [Mac build instructions](macos/README.md).
 The [technical guide](TECHNICAL_GUIDE.md) covers the Terminal and launchd options.
 

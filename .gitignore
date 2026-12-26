@@ -19,3 +19,6 @@ tls/
 
 # Local macOS bundle and compiler cache
 /build/
+
+# Apple provisioning profiles stay on the build Mac.
+*.provisionprofile

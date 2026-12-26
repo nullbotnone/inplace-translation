@@ -42,6 +42,8 @@
   <h2>3. Model Downloads</h2>
   <p>On first launch or when you choose additional voices or translation models, the app connects directly from your Mac to public model repositories (Hugging Face, GitHub Releases, and NLTK data mirrors) to download model weights and language data into the app's sandboxed storage container. Those third-party hosts may receive standard HTTP request metadata (such as your IP address) under their respective privacy policies. Once downloaded, translation runs offline.</p>
 
+  <p>When it opens, and when you choose <strong>Check for Updates…</strong>, the app asks Apple's App Store for its latest version number. The request contains only the app's identifier and standard HTTP metadata, and Apple handles it under its own privacy policy.</p>
+
   <h2>4. Local Storage &amp; Logs</h2>
   <p>Settings, custom glossaries, local caption TLS certificates, and diagnostic logs (<code>translation.log</code>, which may include recent transcripts) are stored strictly on your Mac inside the app's sandboxed Application Support container. You can inspect them at any time via <strong>Translation → Open Data Folder</strong> and remove downloaded models via <strong>Translation → Clear Downloaded Models…</strong>.</p>
 

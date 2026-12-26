@@ -96,6 +96,35 @@ final class CaptionSurface: NSView {
     override func mouseUp(with event: NSEvent) { resizeStart = nil }
 }
 
+/// The App Store's public record of the current release. Apple allows Mac App Store apps to
+/// update only through the store (Guideline 2.4.5 vii), so the app finds and offers an
+/// update, and the App Store installs it.
+struct StoreRelease: Decodable {
+    let version: String
+    let minimumOsVersion: String
+    let trackViewUrl: URL
+
+    private struct Lookup: Decodable { let results: [StoreRelease] }
+
+    /// nil when the app is not listed in the store.
+    static func parse(_ data: Data) throws -> StoreRelease? {
+        try JSONDecoder().decode(Lookup.self, from: data).results.first
+    }
+
+    func isUpdate(from installed: String, macOS: String) -> Bool {
+        version.compare(installed, options: .numeric) == .orderedDescending
+            && minimumOsVersion.compare(macOS, options: .numeric) != .orderedDescending
+    }
+
+    /// Opens the App Store app rather than a browser. Anything but an Apple address is refused.
+    var storeURL: URL? {
+        guard trackViewUrl.host == "apps.apple.com",
+              var parts = URLComponents(url: trackViewUrl, resolvingAgainstBaseURL: false) else { return nil }
+        parts.scheme = "macappstore"
+        return parts.url
+    }
+}
+
 @MainActor
 final class TranslationApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate {
     private let files = FileManager.default
@@ -133,6 +162,54 @@ final class TranslationApp: NSObject, NSApplicationDelegate, NSWindowDelegate, W
         console.uiDelegate = self
         chooseNextLaunch.state = UserDefaults.standard.bool(forKey: "modelsReady") ? .off : .on
         start()
+        checkForUpdates(asked: false)
+    }
+
+    @objc private func checkForUpdatesNow() { checkForUpdates(asked: true) }
+
+    /// Quiet at launch unless there is an update the user has not already put off.
+    private func checkForUpdates(asked: Bool) {
+        let info = Bundle.main.infoDictionary ?? [:]
+        guard let id = Bundle.main.bundleIdentifier, let installed = info["CFBundleShortVersionString"] as? String,
+              let url = URL(string: "https://itunes.apple.com/lookup?bundleId=\(id)") else { return }
+        let os = ProcessInfo.processInfo.operatingSystemVersion
+        let macOS = "\(os.majorVersion).\(os.minorVersion).\(os.patchVersion)"
+        Task {
+            do {
+                let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+                let release = try StoreRelease.parse(try await URLSession.shared.data(for: request).0)
+                guard let release, let store = release.storeURL, release.isUpdate(from: installed, macOS: macOS) else {
+                    if asked { showUpdate("No update is available.", "You have version \(installed).") }
+                    return
+                }
+                guard asked || UserDefaults.standard.string(forKey: "postponedUpdate") != release.version else { return }
+                showUpdate("Version \(release.version) is available.",
+                           "You have version \(installed). The App Store will install the update. This closes the app, so finish any live session first.",
+                           store: store, version: release.version)
+            } catch {
+                if asked { showUpdate("Could not check for updates.", error.localizedDescription) }
+            }
+        }
+    }
+
+    private func showUpdate(_ title: String, _ detail: String, store: URL? = nil, version: String? = nil) {
+        guard window.attachedSheet == nil else { return }
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = detail
+        if store != nil {
+            alert.addButton(withTitle: "Open App Store to Update")
+            alert.addButton(withTitle: "Later").keyEquivalent = "\u{1b}"
+        }
+        window.makeKeyAndOrderFront(nil)
+        alert.beginSheetModal(for: window) { response in
+            guard let store else { return }
+            if response == .alertFirstButtonReturn {
+                NSWorkspace.shared.open(store)
+            } else {
+                UserDefaults.standard.set(version, forKey: "postponedUpdate")
+            }
+        }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -148,6 +225,7 @@ final class TranslationApp: NSObject, NSApplicationDelegate, NSWindowDelegate, W
         let appMenu = NSMenu()
         appMenu.addItem(withTitle: "About Inplace Translation",
                         action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(withTitle: "Check for Updates…", action: #selector(checkForUpdatesNow), keyEquivalent: "").target = self
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "Hide Inplace Translation",
                         action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
@@ -571,7 +649,7 @@ final class TranslationApp: NSObject, NSApplicationDelegate, NSWindowDelegate, W
         // WKWebView has no public way to drop its opaque canvas, which hid the background
         // opacity setting. SwiftUI's WebView does. Both use the default data store, so the
         // caption page still receives the console's style changes as storage events.
-        var captionConfiguration = WebPage.Configuration()
+        let captionConfiguration = WebPage.Configuration()
         captionConfiguration.userContentController.addUserScript(WKUserScript(
             source: "window.nativeCaptions = true;",
             injectionTime: .atDocumentStart, forMainFrameOnly: true))
