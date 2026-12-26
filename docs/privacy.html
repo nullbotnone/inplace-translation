@@ -1,11 +1,11 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN" data-lang="zh">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <link rel="icon" href="favicon.svg" type="image/svg+xml" />
 <meta name="theme-color" content="#071013" />
-<title>Privacy Policy · Inplace Translation</title>
+<title>隐私政策 · 实时翻译｜slashai.app</title>
 <meta name="description" content="Privacy Policy for Inplace Translation for macOS." />
 <link rel="stylesheet" href="styles.css" />
 <style>
@@ -18,44 +18,149 @@
 </style>
 </head>
 <body>
+<a class="skip-link" href="#policy">Skip to content</a>
+
 <header class="topbar">
-  <a class="brand" href="./" aria-label="In-place Translation home">
+  <a class="brand" href="/" aria-label="slashai.app home">
     <span class="brand-mark" aria-hidden="true">
       <svg viewBox="0 0 32 32"><path d="M16 2.5c1.15 7.35 3.15 9.95 8.9 13.5-5.75 3.55-7.75 6.15-8.9 13.5-1.15-7.35-3.15-9.95-8.9-13.5 5.75-3.55 7.75-6.15 8.9-13.5Z" /></svg>
     </span>
-    <span>slashai<span class="brand-dim">.app</span><span class="brand-sep"> / </span><span class="brand-here">In-place Translation</span></span>
+    <span>slashai<span class="brand-dim">.app</span><span class="brand-sep"> / </span><span class="brand-here" data-zh="实时翻译" data-tw="即時翻譯" data-en="In-place Translation"></span></span>
   </a>
+  <nav class="nav-links" aria-label="Primary">
+    <a href="./#how" data-zh="工作原理" data-tw="工作原理" data-en="How it works"></a>
+    <a href="./#setup" data-zh="安装" data-tw="安裝" data-en="Setup"></a>
+  </nav>
+  <div class="topbar-tools">
+    <div class="seg" role="group" aria-label="Language" id="langseg">
+      <button type="button" data-lang="zh">简</button>
+      <button type="button" data-lang="tw">繁</button>
+      <button type="button" data-lang="en">EN</button>
+    </div>
+    <button class="iconbtn" id="themebtn" type="button" title="Theme">
+      <span class="theme-icon" aria-hidden="true"></span>
+      <span class="sr-only" data-zh="切换主题" data-tw="切換主題" data-en="Switch theme"></span>
+    </button>
+  </div>
 </header>
 
-<main class="policy">
-  <h1>Privacy Policy</h1>
-  <p class="updated">Effective date: December 25, 2026</p>
+<main class="policy" id="policy">
+  <h1 data-zh="隐私政策" data-tw="隱私權政策" data-en="Privacy Policy">Privacy Policy</h1>
+  <p class="updated" data-zh="生效日期：2026 年 12 月 25 日" data-tw="生效日期：2026 年 12 月 25 日" data-en="Effective date: December 25, 2026">Effective date: December 25, 2026</p>
 
-  <p><strong>Inplace Translation</strong> is a local speech-translation app for macOS published by Jie Li. Your audio, transcripts, glossaries, and settings stay on your Mac. We do not collect, transmit, or sell personal data.</p>
+  <p data-zh="Inplace Translation 是由 Jie Li 发布的 macOS 本地语音翻译应用。你的音频、字幕记录、词表和设置均保留在你的 Mac 上。我们不收集、传输或出售个人数据。"
+     data-tw="Inplace Translation 是由 Jie Li 發布的 macOS 本機語音翻譯應用程式。你的音訊、字幕記錄、詞表與設定均保留在你的 Mac 上。我們不收集、傳輸或出售個人資料。"
+     data-en="Inplace Translation is a local speech-translation app for macOS published by Jie Li. Your audio, transcripts, glossaries, and settings stay on your Mac. We do not collect, transmit, or sell personal data.">Inplace Translation is a local speech-translation app for macOS published by Jie Li. Your audio, transcripts, glossaries, and settings stay on your Mac. We do not collect, transmit, or sell personal data.</p>
 
-  <h2>1. On-Device Audio &amp; Speech Processing</h2>
-  <p>Microphone and audio-interface input is processed entirely on your Mac using local machine-learning models for voice activity detection, speech recognition, translation, and speech synthesis. Audio is never uploaded to our servers or any third-party cloud transcription or translation API.</p>
+  <h2 data-zh="1. 设备端音频与语音处理" data-tw="1. 裝置端音訊與語音處理" data-en="1. On-Device Audio &amp; Speech Processing">1. On-Device Audio &amp; Speech Processing</h2>
+  <p data-zh="麦克风和音频接口的输入完全在你的 Mac 上通过本地机器学习模型完成语音活动检测、语音识别、翻译与语音合成。音频绝不会上传至我们的服务器或任何第三方云端转录或翻译 API。"
+     data-tw="麥克風與音訊介面的輸入完全在你的 Mac 上透過本機機器學習模型完成語音活動偵測、語音辨識、翻譯與語音合成。音訊絕不會上傳至我們的伺服器或任何第三方雲端轉錄或翻譯 API。"
+     data-en="Microphone and audio-interface input is processed entirely on your Mac using local machine-learning models for voice activity detection, speech recognition, translation, and speech synthesis. Audio is never uploaded to our servers or any third-party cloud transcription or translation API.">Microphone and audio-interface input is processed entirely on your Mac using local machine-learning models for voice activity detection, speech recognition, translation, and speech synthesis. Audio is never uploaded to our servers or any third-party cloud transcription or translation API.</p>
 
-  <h2>2. Local Network Sharing (Optional)</h2>
-  <p>When you share a live session, the app serves translated audio and captions over your local network so attendees on the same Wi-Fi or LAN can listen and read subtitles in their browser. This traffic stays on your local network and is controlled by you. Anyone who can reach the displayed local network address during an active session can hear the translated audio and view live captions.</p>
+  <h2 data-zh="2. 局域网共享（可选）" data-tw="2. 區域網路分享（選用）" data-en="2. Local Network Sharing (Optional)">2. Local Network Sharing (Optional)</h2>
+  <p data-zh="当你共享实时会话时，应用会在你的局域网内提供译文音频与字幕，以便同一 Wi-Fi 或局域网下的听众在浏览器中收听并阅读字幕。此类流量仅限于你的本地网络，并由你控制。在会话进行期间，任何能访问所显示局域网地址的人都可以收听译文音频并查看实时字幕。"
+     data-tw="當你分享即時工作階段時，應用程式會在你的區域網路內提供譯文音訊與字幕，以便同一 Wi-Fi 或區域網路下的聽眾在瀏覽器中收聽並閱讀字幕。此類流量僅限於你的本機網路，並由你控制。在工作階段進行期間，任何能存取所顯示區域網路網址的人都可以收聽譯文音訊並查看即時字幕。"
+     data-en="When you share a live session, the app serves translated audio and captions over your local network so attendees on the same Wi-Fi or LAN can listen and read subtitles in their browser. This traffic stays on your local network and is controlled by you. Anyone who can reach the displayed local network address during an active session can hear the translated audio and view live captions.">When you share a live session, the app serves translated audio and captions over your local network so attendees on the same Wi-Fi or LAN can listen and read subtitles in their browser. This traffic stays on your local network and is controlled by you. Anyone who can reach the displayed local network address during an active session can hear the translated audio and view live captions.</p>
 
-  <h2>3. Model Downloads</h2>
-  <p>On first launch or when you choose additional voices or translation models, the app connects directly from your Mac to public model repositories (Hugging Face, GitHub Releases, and NLTK data mirrors) to download model weights and language data into the app's sandboxed storage container. Those third-party hosts may receive standard HTTP request metadata (such as your IP address) under their respective privacy policies. Once downloaded, translation runs offline.</p>
+  <h2 data-zh="3. 模型下载与更新检查" data-tw="3. 模型下載與更新檢查" data-en="3. Model Downloads &amp; Update Checks">3. Model Downloads &amp; Update Checks</h2>
+  <p data-zh="首次启动或选择其他语音和翻译模型时，应用会从你的 Mac 直接连接到公开模型仓库（Hugging Face、GitHub Releases 和 NLTK 数据镜像），将模型权重和语言数据下载到应用的沙盒存储容器中。这些第三方托管方可能会根据各自的隐私政策接收标准 HTTP 请求元数据（例如你的 IP 地址）。下载完成后，翻译即可离线运行。"
+     data-tw="首次啟動或選擇其他語音與翻譯模型時，應用程式會從你的 Mac 直接連線至公開模型儲存庫（Hugging Face、GitHub Releases 與 NLTK 資料鏡像），將模型權重與語言資料下載到應用程式的沙盒儲存容器中。這些第三方託管方可能會依各自的隱私權政策接收標準 HTTP 請求中繼資料（例如你的 IP 位址）。下載完成後，翻譯即可離線執行。"
+     data-en="On first launch or when you choose additional voices or translation models, the app connects directly from your Mac to public model repositories (Hugging Face, GitHub Releases, and NLTK data mirrors) to download model weights and language data into the app's sandboxed storage container. Those third-party hosts may receive standard HTTP request metadata (such as your IP address) under their respective privacy policies. Once downloaded, translation runs offline.">On first launch or when you choose additional voices or translation models, the app connects directly from your Mac to public model repositories (Hugging Face, GitHub Releases, and NLTK data mirrors) to download model weights and language data into the app's sandboxed storage container. Those third-party hosts may receive standard HTTP request metadata (such as your IP address) under their respective privacy policies. Once downloaded, translation runs offline.</p>
 
-  <p>When it opens, and when you choose <strong>Check for Updates…</strong>, the app asks Apple's App Store for its latest version number. The request contains only the app's identifier and standard HTTP metadata, and Apple handles it under its own privacy policy.</p>
+  <p data-zh="在打开应用以及你选择「Check for Updates…」时，应用会向 Apple 的 App Store 查询其最新版本号。该请求仅包含应用的标识符和标准 HTTP 元数据，由 Apple 依据其自身隐私政策处理。"
+     data-tw="在開啟應用程式以及你選擇「Check for Updates…」時，應用程式會向 Apple 的 App Store 查詢其最新版本號。該請求僅包含應用程式的識別碼與標準 HTTP 中繼資料，由 Apple 依其自身隱私權政策處理。"
+     data-en="When it opens, and when you choose Check for Updates…, the app asks Apple's App Store for its latest version number. The request contains only the app's identifier and standard HTTP metadata, and Apple handles it under its own privacy policy.">When it opens, and when you choose Check for Updates…, the app asks Apple's App Store for its latest version number. The request contains only the app's identifier and standard HTTP metadata, and Apple handles it under its own privacy policy.</p>
 
-  <h2>4. Local Storage &amp; Logs</h2>
-  <p>Settings, custom glossaries, local caption TLS certificates, and diagnostic logs (<code>translation.log</code>, which may include recent transcripts) are stored strictly on your Mac inside the app's sandboxed Application Support container. You can inspect them at any time via <strong>Translation → Open Data Folder</strong> and remove downloaded models via <strong>Translation → Clear Downloaded Models…</strong>.</p>
+  <h2 data-zh="4. 本地存储与日志" data-tw="4. 本機儲存與日誌" data-en="4. Local Storage &amp; Logs">4. Local Storage &amp; Logs</h2>
+  <p data-zh="设置、自定义词表、本地字幕 TLS 证书和诊断日志（translation.log，其中可能包含最近的字幕记录）均严格保存在你 Mac 上应用的沙盒 Application Support 容器中。你可以随时通过「Translation → Open Data Folder」查看它们，并通过「Translation → Clear Downloaded Models…」删除已下载的模型。"
+     data-tw="設定、自訂詞表、本機字幕 TLS 憑證與診斷日誌（translation.log，其中可能包含最近的字幕記錄）均嚴格儲存在你 Mac 上應用程式的沙盒 Application Support 容器中。你可以隨時透過「Translation → Open Data Folder」查看它們，並透過「Translation → Clear Downloaded Models…」刪除已下載的模型。"
+     data-en="Settings, custom glossaries, local caption TLS certificates, and diagnostic logs (translation.log, which may include recent transcripts) are stored strictly on your Mac inside the app's sandboxed Application Support container. You can inspect them at any time via Translation → Open Data Folder and remove downloaded models via Translation → Clear Downloaded Models….">Settings, custom glossaries, local caption TLS certificates, and diagnostic logs (translation.log, which may include recent transcripts) are stored strictly on your Mac inside the app's sandboxed Application Support container. You can inspect them at any time via Translation → Open Data Folder and remove downloaded models via Translation → Clear Downloaded Models….</p>
 
-  <h2>5. Analytics, Tracking &amp; Accounts</h2>
+  <h2 data-zh="5. 分析、追踪与账号" data-tw="5. 分析、追蹤與帳號" data-en="5. Analytics, Tracking &amp; Accounts">5. Analytics, Tracking &amp; Accounts</h2>
   <ul>
-    <li>No user accounts or sign-in required.</li>
-    <li>No analytics, advertising SDKs, telemetry, or crash-reporting trackers.</li>
-    <li>No data collected by the developer.</li>
+    <li data-zh="无需用户账号或登录。" data-tw="無需使用者帳號或登入。" data-en="No user accounts or sign-in required.">No user accounts or sign-in required.</li>
+    <li data-zh="不含任何分析、广告 SDK、遥测或崩溃报告追踪器。" data-tw="不含任何分析、廣告 SDK、遙測或當機報告追蹤器。" data-en="No analytics, advertising SDKs, telemetry, or crash-reporting trackers.">No analytics, advertising SDKs, telemetry, or crash-reporting trackers.</li>
+    <li data-zh="开发者不收集任何数据。" data-tw="開發者不收集任何資料。" data-en="No data collected by the developer.">No data collected by the developer.</li>
   </ul>
 
-  <h2>6. Contact</h2>
-  <p>If you have privacy questions or support requests, please open an issue at <a href="https://github.com/nullbotnone/inplace-translation/issues" target="_blank" rel="noopener">github.com/nullbotnone/inplace-translation</a>.</p>
+  <h2 data-zh="6. 联系方式" data-tw="6. 聯絡方式" data-en="6. Contact">6. Contact</h2>
+  <p><span data-zh="如果你有隐私相关问题或支持请求，请在此提交 issue：" data-tw="如果你有隱私相關問題或支援請求，請在此提交 issue：" data-en="If you have privacy questions or support requests, please open an issue at ">If you have privacy questions or support requests, please open an issue at </span><a href="https://github.com/nullbotnone/inplace-translation/issues" target="_blank" rel="noopener">github.com/nullbotnone/inplace-translation</a>.</p>
 </main>
+
+<footer>
+  <a class="footer-brand" href="/">slashai.app</a>
+  <p data-zh="如有使用建议或遇到问题，欢迎在 GitHub 上提交 issue。"
+     data-tw="如有使用建議或遇到問題，歡迎在 GitHub 上提交 issue。"
+     data-en="Share feedback or report a problem on GitHub."></p>
+  <p class="foot-links"><a href="./" data-zh="实时翻译" data-tw="即時翻譯" data-en="In-place Translation"></a> · <a href="https://github.com/nullbotnone/inplace-translation" target="_blank" rel="noopener">GitHub ↗</a></p>
+</footer>
+
+<script>
+  /* Mirrors the storage contract in the main site's app.js so a visitor's
+     language and theme carry across slashai.app pages. */
+  const LANGS = ["zh", "tw", "en"];
+  const HTML_LANG = { zh: "zh-CN", tw: "zh-TW", en: "en" };
+  const TITLE = {
+    zh: "隐私政策 · 实时翻译｜slashai.app",
+    tw: "隱私權政策 · 即時翻譯｜slashai.app",
+    en: "Privacy Policy · In-place Translation | slashai.app",
+  };
+  const store = {
+    get(key, fallback) {
+      try { const v = localStorage.getItem("slashai." + key); return v === null ? fallback : JSON.parse(v); }
+      catch (_) { return fallback; }
+    },
+    set(key, value) {
+      try { localStorage.setItem("slashai." + key, JSON.stringify(value)); } catch (_) { /* private mode */ }
+    },
+  };
+
+  let lang = (() => {
+    const saved = store.get("lang", null);
+    if (LANGS.includes(saved)) return saved;
+    const nav = (navigator.language || "en").toLowerCase();
+    if (nav.startsWith("zh")) return /hant|tw|hk|mo/.test(nav) ? "tw" : "zh";
+    return "en";
+  })();
+  let theme = store.get("theme", "auto");
+
+  function applyLang() {
+    document.documentElement.lang = HTML_LANG[lang];
+    document.title = TITLE[lang];
+    document.documentElement.dataset.lang = lang;
+    document.querySelectorAll("[data-en]").forEach((el) => {
+      el.textContent = el.dataset[lang] || el.dataset.en;
+    });
+    document.querySelectorAll("#langseg button").forEach((b) => {
+      b.setAttribute("aria-pressed", String(b.dataset.lang === lang));
+    });
+  }
+
+  function shown() {
+    if (theme !== "auto") return theme;
+    return window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches
+      ? "light" : "dark";
+  }
+
+  function applyTheme() {
+    document.documentElement.dataset.theme = shown();
+    document.querySelector('meta[name="theme-color"]').content =
+      shown() === "light" ? "#f1eadb" : "#071013";
+    document.getElementById("themebtn").dataset.mode = shown();
+  }
+
+  document.addEventListener("click", (event) => {
+    const btn = event.target.closest("#langseg button");
+    if (btn) { lang = btn.dataset.lang; store.set("lang", lang); applyLang(); return; }
+    if (event.target.closest("#themebtn")) {
+      theme = shown() === "light" ? "dark" : "light";
+      store.set("theme", theme);
+      applyTheme();
+    }
+  });
+
+  applyLang();
+  applyTheme();
+</script>
 </body>
 </html>
