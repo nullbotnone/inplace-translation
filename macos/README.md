@@ -15,8 +15,10 @@ python3.14 -m venv .venv-omni
 
 The build creates `build/InplaceTranslation.app` with App Sandbox entitlements,
 an LGPL `libmp3lame` audio encoder (`Contents/Helpers/inplace-mp3`), and signed
-nested binaries. For Mac App Store signing and `.pkg` packaging, see
-[APP_STORE.md](APP_STORE.md) and [package_mas.sh](package_mas.sh).
+nested binaries. For direct website distribution (Developer ID + Hardened Runtime
+`.dmg` and notarization), see [package_direct.sh](package_direct.sh). For Mac App Store
+signing and `.pkg` packaging, see [APP_STORE.md](APP_STORE.md) and
+[package_mas.sh](package_mas.sh).
 
 Copy just that bundle to the destination Mac. The build prints the minimum macOS
 version required by its native libraries. This build requires macOS 27.0 or newer.

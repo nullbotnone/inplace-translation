@@ -18,8 +18,12 @@ or take a direct feed from the venue's mixer. Plug the Mac into power for long s
 
 ## Install the Mac app
 
-Drag **InplaceTranslation.app** to Applications and open it. The app includes
-the operator console, Python runtimes, and an MP3 encoder. Choose a download on first launch.
+Download [**InplaceTranslation.dmg**](https://github.com/nullbotnone/inplace-translation/releases/latest/download/InplaceTranslation.dmg)
+from the [project website](https://slashai.app/inplace-translation/) or
+[GitHub Releases](https://github.com/nullbotnone/inplace-translation/releases) (signed and
+notarized—no App Store required). Open the disk image, drag **InplaceTranslation.app** to
+Applications, and open it. The app includes the operator console, Python runtimes, and an
+MP3 encoder. Choose a download on first launch.
 
 - **Download Essentials** needs about 4 GB and covers English ↔ Chinese translation
   with Whisper, Qwen3 4B, and all Kokoro voices. Other models download when selected.
@@ -37,9 +41,9 @@ and copy `config.json` and `glossary.txt` there. The sandboxed app stores downlo
 models inside its own container; use **Translation → Clear Downloaded Models…** to
 remove them. Run one translator at a time on the Mac.
 
-The App Store version checks for a newer release at launch and offers to open the App
-Store, which installs it. To check yourself, choose **Inplace Translation → Check for
-Updates…**.
+The app checks for a newer release at launch and from **Inplace Translation → Check for
+Updates…**. Direct downloads check GitHub Releases and open the download page; the App Store
+version opens the App Store to install updates.
 
 To build the app from this repository, see the [Mac build instructions](macos/README.md).
 The [technical guide](TECHNICAL_GUIDE.md) covers the Terminal and launchd options.

@@ -98,6 +98,8 @@ h1, h2 { margin: 0; font-family: var(--display); font-weight: 500;
 .hero-sub { max-width: 34rem; margin: 1.7rem 0 0; color: var(--ink-soft);
             font-size: clamp(1rem, 1.5vw, 1.14rem); line-height: 1.75; }
 .hero-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 1.5rem; margin-top: 2.25rem; }
+.hero-meta { margin: .95rem 0 0; color: var(--ink-soft); font-size: .84rem; }
+.setup-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 1.5rem; margin: 1.5rem 0 0; }
 .button { min-height: 3.35rem; display: inline-flex; align-items: center; justify-content: center;
           gap: .7rem; padding: 0 1.35rem; text-decoration: none; font-size: .9rem; font-weight: 750;
           background: var(--accent); color: var(--on-accent);
