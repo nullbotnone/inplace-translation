@@ -96,6 +96,45 @@ final class CaptionSurface: NSView {
     override func mouseUp(with event: NSEvent) { resizeStart = nil }
 }
 
+#if DIRECT_DISTRIBUTION
+/// GitHub Releases record for direct-download builds distributed outside the Mac App Store.
+struct GitHubRelease: Decodable {
+    let tagName: String
+    let htmlUrl: URL
+    let draft: Bool
+    let prerelease: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case tagName = "tag_name"
+        case htmlUrl = "html_url"
+        case draft
+        case prerelease
+    }
+
+    var version: String {
+        tagName.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "^[vV]", with: "", options: .regularExpression)
+    }
+
+    static func parse(_ data: Data) throws -> GitHubRelease? {
+        let release = try JSONDecoder().decode(GitHubRelease.self, from: data)
+        guard !release.draft, !release.prerelease, !release.version.isEmpty else { return nil }
+        return release
+    }
+
+    func isUpdate(from installed: String) -> Bool {
+        version.compare(installed, options: .numeric) == .orderedDescending
+    }
+
+    /// Only open releases on this repository.
+    var downloadURL: URL? {
+        guard htmlUrl.scheme == "https",
+              htmlUrl.host == "github.com",
+              htmlUrl.path.hasPrefix("/nullbotnone/inplace-translation/releases/") else { return nil }
+        return htmlUrl
+    }
+}
+#else
 /// The App Store's public record of the current release. Apple allows Mac App Store apps to
 /// update only through the store (Guideline 2.4.5 vii), so the app finds and offers an
 /// update, and the App Store installs it.
@@ -124,6 +163,7 @@ struct StoreRelease: Decodable {
         return parts.url
     }
 }
+#endif
 
 @MainActor
 final class TranslationApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate {
@@ -170,7 +210,36 @@ final class TranslationApp: NSObject, NSApplicationDelegate, NSWindowDelegate, W
     /// Quiet at launch unless there is an update the user has not already put off.
     private func checkForUpdates(asked: Bool) {
         let info = Bundle.main.infoDictionary ?? [:]
-        guard let id = Bundle.main.bundleIdentifier, let installed = info["CFBundleShortVersionString"] as? String,
+        guard let installed = info["CFBundleShortVersionString"] as? String else { return }
+#if DIRECT_DISTRIBUTION
+        guard let url = URL(string: "https://api.github.com/repos/nullbotnone/inplace-translation/releases/latest") else { return }
+        Task {
+            do {
+                var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+                request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+                let (data, response) = try await URLSession.shared.data(for: request)
+                if let http = response as? HTTPURLResponse, http.statusCode == 404 {
+                    if asked { showUpdate("No update is available.", "You have version \(installed).") }
+                    return
+                }
+                if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+                    throw URLError(.badServerResponse)
+                }
+                let release = try GitHubRelease.parse(data)
+                guard let release, let destination = release.downloadURL, release.isUpdate(from: installed) else {
+                    if asked { showUpdate("No update is available.", "You have version \(installed).") }
+                    return
+                }
+                guard asked || UserDefaults.standard.string(forKey: "postponedUpdate") != release.version else { return }
+                showUpdate("Version \(release.version) is available.",
+                           "You have version \(installed). Download the latest disk image from GitHub Releases and drag InplaceTranslation.app to Applications to update.",
+                           actionTitle: "Download Update", destination: destination, version: release.version)
+            } catch {
+                if asked { showUpdate("Could not check for updates.", error.localizedDescription) }
+            }
+        }
+#else
+        guard let id = Bundle.main.bundleIdentifier,
               let url = URL(string: "https://itunes.apple.com/lookup?bundleId=\(id)") else { return }
         let os = ProcessInfo.processInfo.operatingSystemVersion
         let macOS = "\(os.majorVersion).\(os.minorVersion).\(os.patchVersion)"
@@ -185,27 +254,29 @@ final class TranslationApp: NSObject, NSApplicationDelegate, NSWindowDelegate, W
                 guard asked || UserDefaults.standard.string(forKey: "postponedUpdate") != release.version else { return }
                 showUpdate("Version \(release.version) is available.",
                            "You have version \(installed). The App Store will install the update. This closes the app, so finish any live session first.",
-                           store: store, version: release.version)
+                           actionTitle: "Open App Store to Update", destination: store, version: release.version)
             } catch {
                 if asked { showUpdate("Could not check for updates.", error.localizedDescription) }
             }
         }
+#endif
     }
 
-    private func showUpdate(_ title: String, _ detail: String, store: URL? = nil, version: String? = nil) {
+    private func showUpdate(_ title: String, _ detail: String, actionTitle: String? = nil,
+                            destination: URL? = nil, version: String? = nil) {
         guard window.attachedSheet == nil else { return }
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = detail
-        if store != nil {
-            alert.addButton(withTitle: "Open App Store to Update")
+        if destination != nil {
+            alert.addButton(withTitle: actionTitle ?? "Update")
             alert.addButton(withTitle: "Later").keyEquivalent = "\u{1b}"
         }
         window.makeKeyAndOrderFront(nil)
         alert.beginSheetModal(for: window) { response in
-            guard let store else { return }
+            guard let destination else { return }
             if response == .alertFirstButtonReturn {
-                NSWorkspace.shared.open(store)
+                NSWorkspace.shared.open(destination)
             } else {
                 UserDefaults.standard.set(version, forKey: "postponedUpdate")
             }

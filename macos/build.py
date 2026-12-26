@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "build"
 NAME = "InplaceTranslation.app"
 PKG_NAME = "InplaceTranslation.pkg"
+DMG_NAME = "InplaceTranslation.dmg"
 XCODE_DEV = Path("/Applications/Xcode.app/Contents/Developer")
 MACHO_MAGICS = {
     b"\xfe\xed\xfa\xce", b"\xce\xfa\xed\xfe",
@@ -347,13 +348,32 @@ def codesign_with_retry(cmd, paths, *, attempts=4):
         time.sleep(delay)
 
 
-def sign_bundle(app: Path, identity: str, sandbox: bool, profile: Path | None, bundle_id: str):
-    """Sign all Mach-O binaries inside-out for App Sandbox / Mac App Store compliance."""
+def effective_helper_entitlements(tmp_dir: Path, sandbox: bool, hardened_runtime: bool):
+    ent = {}
+    if sandbox:
+        ent.update(plistlib.loads((ROOT / "macos/Helper.entitlements").read_bytes()))
+    if hardened_runtime:
+        # Python's ctypes/libffi and ML runtimes allocate JIT / executable trampolines under Hardened Runtime.
+        ent["com.apple.security.cs.allow-jit"] = True
+        ent["com.apple.security.cs.allow-unsigned-executable-memory"] = True
+    if not ent:
+        return None
+    out = tmp_dir / "Helper.effective.entitlements"
+    out.write_bytes(plistlib.dumps(ent))
+    return out
+
+
+def sign_bundle(app: Path, identity: str, sandbox: bool, profile: Path | None, bundle_id: str,
+                *, hardened_runtime: bool = False):
+    """Sign all Mach-O binaries inside-out for App Sandbox / Mac App Store or Developer ID distribution."""
     contents = app / "Contents"
     use_timestamp = identity != "-"
     base_cmd = ["codesign", "--force", "--sign", identity]
     if use_timestamp:
         base_cmd.append("--timestamp")
+    exec_cmd = list(base_cmd)
+    if hardened_runtime and use_timestamp:
+        exec_cmd.extend(["--options", "runtime"])
 
     profile_plist = None
     if profile:
@@ -384,16 +404,17 @@ def sign_bundle(app: Path, identity: str, sandbox: bool, profile: Path | None, b
     for i in range(0, len(libraries), 40):
         codesign_with_retry(base_cmd, libraries[i:i + 40])
 
-    helper_ent = ROOT / "macos/Helper.entitlements"
-    for helper in helpers:
-        cmd = list(base_cmd)
-        if sandbox:
-            cmd.extend(["--entitlements", str(helper_ent)])
-        codesign_with_retry(cmd, [helper])
-
     with tempfile.TemporaryDirectory(dir=BUILD) as tmp:
-        app_ent = effective_app_entitlements(Path(tmp), sandbox, profile_plist, bundle_id)
-        cmd = list(base_cmd)
+        tmp_path = Path(tmp)
+        helper_ent = effective_helper_entitlements(tmp_path, sandbox, hardened_runtime and use_timestamp)
+        for helper in helpers:
+            cmd = list(exec_cmd)
+            if helper_ent:
+                cmd.extend(["--entitlements", str(helper_ent)])
+            codesign_with_retry(cmd, [helper])
+
+        app_ent = effective_app_entitlements(tmp_path, sandbox, profile_plist, bundle_id)
+        cmd = list(exec_cmd)
         if app_ent:
             cmd.extend(["--entitlements", str(app_ent)])
         codesign_with_retry(cmd, [app])
@@ -433,7 +454,11 @@ def build(app: Path, args):
     swift_cache = BUILD / "swift-cache"
     if swift_cache.exists():
         shutil.rmtree(swift_cache)
+    swift_flags = []
+    if args.direct:
+        swift_flags.append("-DDIRECT_DISTRIBUTION")
     run("xcrun", "swiftc", "-parse-as-library", "-O",
+        *swift_flags,
         "-target", "arm64-apple-macos26.2",
         "-sdk", sdk,
         "-module-cache-path", str(swift_cache),
@@ -447,9 +472,13 @@ def build(app: Path, args):
     info.update(xcode_sdk_metadata())
     (contents / "Info.plist").write_bytes(plistlib.dumps(info))
 
-    print("Signing", NAME, "for macOS", min_os,
-          "(sandboxed)" if args.sandbox else "(unsandboxed)", flush=True)
-    sign_bundle(app, args.sign, args.sandbox, args.profile, info["CFBundleIdentifier"])
+    hardened = args.direct or args.sign.startswith("Developer ID")
+    mode = "direct / Hardened Runtime" if (hardened and args.sign != "-") else (
+        "sandboxed" if args.sandbox else "unsandboxed"
+    )
+    print("Signing", NAME, "for macOS", min_os, f"({mode})", flush=True)
+    sign_bundle(app, args.sign, args.sandbox, args.profile, info["CFBundleIdentifier"],
+                hardened_runtime=hardened)
 
 
 def package_pkg(app: Path, installer_sign: str, pkg_path: Path):
@@ -461,10 +490,29 @@ def package_pkg(app: Path, installer_sign: str, pkg_path: Path):
     print("Packaged", pkg_path, flush=True)
 
 
+def package_dmg(app: Path, sign_identity: str, dmg_path: Path):
+    if dmg_path.exists():
+        dmg_path.unlink()
+    with tempfile.TemporaryDirectory(dir=BUILD) as stage:
+        stage_path = Path(stage)
+        run("cp", "-cR", str(app), str(stage_path / app.name))
+        (stage_path / "Applications").symlink_to("/Applications")
+        run("hdiutil", "create",
+            "-volname", "Inplace Translation",
+            "-srcfolder", str(stage_path),
+            "-ov",
+            "-format", "ULMO",
+            str(dmg_path))
+    if sign_identity and sign_identity != "-":
+        codesign_with_retry(["codesign", "--force", "--timestamp", "--sign", sign_identity], [dmg_path])
+        run("codesign", "--verify", "--verbose=2", str(dmg_path))
+    print("Packaged", dmg_path, flush=True)
+
+
 def parse_args():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--sign", default="-",
-                    help="Codesigning identity (default: '-' ad-hoc; use 'Apple Distribution: ...' for MAS)")
+                    help="Codesigning identity (default: '-' ad-hoc; use 'Apple Distribution: ...' for MAS or 'Developer ID Application: ...' for direct)")
     ap.add_argument("--installer-sign", default="",
                     help="Installer signing identity ('3rd Party Mac Developer Installer: ...') to build a .pkg")
     ap.add_argument("--profile", type=Path, default=None,
@@ -472,6 +520,9 @@ def parse_args():
     ap.add_argument("--version", default="", help="Override CFBundleShortVersionString (e.g. 1.0.0)")
     ap.add_argument("--build-number", default="", help="Override CFBundleVersion (e.g. 1)")
     ap.add_argument("--pkg", action="store_true", help="Also build build/InplaceTranslation.pkg")
+    ap.add_argument("--dmg", action="store_true", help="Also build build/InplaceTranslation.dmg")
+    ap.add_argument("--direct", action="store_true",
+                    help="Build for direct website distribution (GitHub Releases update check + Hardened Runtime)")
     ap.add_argument("--no-sandbox", dest="sandbox", action="store_false",
                     help="Disable App Sandbox entitlements (local debugging only)")
     return ap.parse_args()
@@ -479,6 +530,8 @@ def parse_args():
 
 if __name__ == "__main__":
     args = parse_args()
+    if args.dmg and not args.profile:
+        args.direct = True
     BUILD.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=BUILD) as stage:
         app = Path(stage) / NAME
@@ -490,3 +543,5 @@ if __name__ == "__main__":
         print("Built", output)
     if args.pkg or args.installer_sign:
         package_pkg(output, args.installer_sign, BUILD / PKG_NAME)
+    if args.dmg:
+        package_dmg(output, args.sign, BUILD / DMG_NAME)
