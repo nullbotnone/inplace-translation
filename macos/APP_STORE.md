@@ -45,8 +45,11 @@ This guide covers everything needed to sign, package, validate, and submit **Inp
   --installer-sign "3rd Party Mac Developer Installer: Your Name (TEAMID)" \
   --profile ~/Downloads/Inplace_Translation_MAS.provisionprofile \
   --version 1.0 \
-  --build-number 1
+  --build-number 4
 ```
+
+Use a new build number for each upload. The direct download uses a separate
+marketing version so GitHub update checks can detect a newer release.
 
 Then validate and upload `build/InplaceTranslation.pkg` using Apple's **Transporter** app (recommended) or `xcrun altool`:
 

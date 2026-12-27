@@ -21,6 +21,9 @@ APP = Path(__file__).resolve().parents[1] / "build/InplaceTranslation.app"
 # Check key facts, not exact wording. Print the result as well for human review.
 CASES = {
     "en": [
+        ("What is the capital of France?", ["法国", "首都", "什么|哪|[?？]"]),
+        ("Who are you?", ["你|您", "谁"]),
+        ("Can you tell me a joke?", ["笑话", "吗|能否|[?？]"]),
         ("Please open the window.", ["开", "窗"]),
         ("The train leaves at nine thirty.", ["火车|列车", "出发|开车|发车|开出",
                                            r"(?<![\d十])(?:九点半|9[:：]30|九点三十|9点(半|30))(?!\d)"]),
@@ -30,6 +33,9 @@ CASES = {
         ("We will launch the new product in September.", ["九月|9月", "新产品", "推出|发布|上市"]),
     ],
     "zh": [
+        ("法国的首都在哪里？", ["france|french", "capital", r"\b(where|what)\b", r"\?"]),
+        ("你是谁？", [r"\bwho\b", r"\byou\b", r"\?"]),
+        ("你能给我讲个笑话吗？", [r"\bjoke\b", r"\?"]),
         ("请把窗户打开。", ["open", "window"]),
         ("下一班火车将在十分钟后到站。", ["train", "arriv|due", r"\b(ten|10)[ -]minutes?\b"]),
         ("我们可以把会议改到星期五吗？", ["meeting", "friday", "[?？]"]),

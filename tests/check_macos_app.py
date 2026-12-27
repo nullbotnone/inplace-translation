@@ -105,6 +105,17 @@ def unsandbox(app, tmp):
 
 def check():
     assert bridge.BUNDLED and Path(sys.executable).is_relative_to(resources)
+    # Test the installed backends, even if the build Mac has Punkt cached.
+    import nltk
+    nltk.data.path = []
+    from speech_to_speech.LLM import base_openai_compatible_language_model, language_model
+    for backend in (language_model, base_openai_compatible_language_model):
+        assert backend.sent_tokenize("Dr. Li is here. 你好。欢迎！") == [
+            "Dr. Li is here.", "你好。", "欢迎！"]
+    import speech_to_speech
+    pipeline = Path(speech_to_speech.__file__).parent / "s2s_pipeline.py"
+    assert "punkt" not in pipeline.read_text()
+    print("Passed both sentence splitters without NLTK data")
     assert not bridge.port_open(bridge.S2S_PORT), "Stop the running translator before this test"
     encoder = bridge.encoder_command()
     assert Path(encoder[0]).name == "inplace-mp3" and Path(encoder[0]).is_file(), encoder

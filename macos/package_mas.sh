@@ -6,7 +6,7 @@
 #     --app-sign "Apple Distribution: Your Name (TEAMID)" \
 #     --installer-sign "3rd Party Mac Developer Installer: Your Name (TEAMID)" \
 #     --profile /path/to/Inplace_Translation_MAS.provisionprofile \
-#     --version 1.0 --build-number 1
+#     --version 1.0 --build-number 4
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import bridge
 from macos import model_setup as setup
+from macos.sentence_splitter import sent_tokenize
 
 
 def options(name):
@@ -20,6 +21,28 @@ def options(name):
 
 
 class ModelSetupTests(unittest.TestCase):
+    def test_rule_based_sentences(self):
+        cases = {
+            "Dr. Li paid $3.14. Next one.": ["Dr. Li paid $3.14.", "Next one."],
+            "你好。欢迎！测试？好的。": ["你好。", "欢迎！", "测试？", "好的。"],
+            "李先生说：“很好！”谢谢。": ["李先生说：“很好！”", "谢谢。"],
+            "Hello! 你好。Good morning.": ["Hello!", "你好。", "Good morning."],
+            "First.\nStill streaming": ["First.", "Still streaming"],
+            " \n": [],
+        }
+        with patch("nltk.data.find", side_effect=AssertionError("unexpected data lookup")):
+            for text, expected in cases.items():
+                with self.subTest(text=text):
+                    self.assertEqual(sent_tokenize(text), expected)
+
+    def test_language_data_only_fetches_tagger_and_vad(self):
+        with patch("nltk.data.find", side_effect=LookupError) as find, \
+                patch("nltk.download") as fetch, patch.object(setup, "silero_vad_model") as vad:
+            setup.language_data()
+            find.assert_called_once_with("taggers/averaged_perceptron_tagger_eng")
+            fetch.assert_called_once_with("averaged_perceptron_tagger_eng", quiet=True, raise_on_error=True)
+            vad.assert_called_once()
+
     def test_first_launch(self):
         for everything in (False, True):
             with self.subTest(everything=everything), patch.object(setup, "language_data") as data, \

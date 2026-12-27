@@ -24,10 +24,11 @@ Both streams come off the same pipeline: the audio deltas become the MP3, the tr
 become the subtitles. Listeners can use either — audio on headphones, or text only, which
 also covers deaf listeners and anyone the TTS voice doesn't work for.
 
-`speech-to-speech` is a *conversational* agent: VAD cuts the speech into turns, the LLM
-"replies", TTS speaks the reply. We keep all of that and only change the system prompt so
-the "reply" is a translation. `bridge.py` adds the part it has no concept of: one speaker,
-many listeners.
+The cascade uses `speech-to-speech` to detect turns, transcribe speech and synthesize
+audio. Its default voice rules encourage the model to answer questions. For interpreter
+sessions, `pipeline_captions.py` passes the translation rules, topic and glossary directly
+to the model and labels each transcript with the target language. These labels appear
+only in the model input. The original transcript stays unchanged for captions and history.
 
 The **omni** engine is the same pipeline with the recogniser removed: the turn's audio goes
 straight into a model that hears, and the translation comes back as text for the same voice to

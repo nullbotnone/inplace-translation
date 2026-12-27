@@ -144,6 +144,33 @@ def build_mp3_encoder(contents, targets):
     return helper
 
 
+def patch_sentence_splitting(packages: Path):
+    """Patch the staged dependency only. Fail if its startup or backend code changes."""
+    speech = packages / "speech_to_speech"
+    pipeline = speech / "s2s_pipeline.py"
+    text = pipeline.read_text()
+    punkt = '''try:
+    nltk.data.find("tokenizers/punkt_tab")
+except (LookupError, OSError):
+    nltk.download("punkt_tab")
+'''
+    if text.count(punkt) != 1 or "punkt" in text.replace(punkt, ""):
+        raise RuntimeError("Unexpected speech-to-speech tokenizer initialization")
+    # The upstream tagger lookup incorrectly uses the tokenizers directory.
+    text = text.replace(punkt, "").replace("tokenizers/averaged_perceptron_tagger_eng",
+                                            "taggers/averaged_perceptron_tagger_eng")
+    pipeline.write_text(text)
+    llm = speech / "LLM"
+    shutil.copy2(ROOT / "macos/sentence_splitter.py", llm / "sentence_splitter.py")
+    for name in ("language_model.py", "base_openai_compatible_language_model.py"):
+        backend = llm / name
+        text = backend.read_text()
+        old = "from nltk import sent_tokenize"
+        if text.count(old) != 1:
+            raise RuntimeError(f"Unexpected sentence tokenizer in {name}")
+        backend.write_text(text.replace(old, "from .sentence_splitter import sent_tokenize"))
+
+
 def copy_runtime(venv, runtime, targets, *, patch_s2s=False):
     print("Bundling", runtime.name, flush=True)
     python = ROOT / venv / "bin/python"
@@ -175,12 +202,7 @@ def copy_runtime(venv, runtime, targets, *, patch_s2s=False):
                                                   "cv2", "opencv_python-*.dist-info",
                                                   "protoc", "protoc-*"))
     if patch_s2s:
-        # Upstream looks for the POS tagger under tokenizers and tries to download
-        # it at every startup, even when installed in the proper taggers directory.
-        pipeline = packages / "speech_to_speech/s2s_pipeline.py"
-        text = pipeline.read_text().replace("tokenizers/averaged_perceptron_tagger_eng",
-                                            "taggers/averaged_perceptron_tagger_eng")
-        pipeline.write_text(text)
+        patch_sentence_splitting(packages)
         # MLX Audio defaults to a separate upstream repo for voice tensors.
         # The downloaded MLX checkpoint already contains the complete voice set.
         kokoro = packages / "mlx_audio/tts/models/kokoro/kokoro.py"

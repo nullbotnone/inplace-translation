@@ -8,6 +8,11 @@ MAS_CHECKS = r'''
 func expect(_ passed: Bool, _ what: String = "wrong App Store address") { if !passed { fatalError(what) } }
 
 @main struct Check { static func main() throws {
+    expect(DeveloperSupport.available(in: "USA"))
+    expect(!DeveloperSupport.available(in: nil))
+    expect(!DeveloperSupport.available(in: "CAN"))
+    expect(DeveloperSupport.github.url.absoluteString == "https://github.com/sponsors/Artlands")
+    expect(DeveloperSupport.paypal.url.absoluteString == "https://www.paypal.com/paypalme/lijie0416")
     func reply(_ version: String, _ os: String = "26.2", _ url: String = "https://apps.apple.com/us/app/x/id1?mt=12") throws -> StoreRelease {
         let json = "{\"resultCount\":1,\"results\":[{\"version\":\"\(version)\",\"minimumOsVersion\":\"\(os)\",\"trackViewUrl\":\"\(url)\",\"kind\":\"mac-software\"}]}"
         return try StoreRelease.parse(Data(json.utf8))!
@@ -28,6 +33,8 @@ DIRECT_CHECKS = r'''
 func expect(_ passed: Bool, _ what: String = "wrong GitHub release check") { if !passed { fatalError(what) } }
 
 @main struct Check { static func main() throws {
+    expect(DeveloperSupport.available(in: nil))
+    expect(DeveloperSupport.available(in: "CAN"))
     func reply(_ tag: String, _ url: String = "https://github.com/nullbotnone/inplace-translation/releases/tag/v1.1",
                draft: Bool = false, prerelease: Bool = false) throws -> GitHubRelease? {
         let json = "{\"tag_name\":\"\(tag)\",\"html_url\":\"\(url)\",\"draft\":\(draft),\"prerelease\":\(prerelease)}"

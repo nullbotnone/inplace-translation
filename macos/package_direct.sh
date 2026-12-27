@@ -6,7 +6,7 @@
 #   ./macos/package_direct.sh \
 #     --sign "Developer ID Application: Your Name (TEAMID)" \
 #     [--notary-profile "notary-inplace"] \
-#     [--version 1.0] [--build-number 1]
+#     [--version 1.0.1] [--build-number 4]
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

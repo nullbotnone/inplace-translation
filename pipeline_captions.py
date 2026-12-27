@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 
 from pydantic import BaseModel, Field
 from speech_to_speech.api.openai_realtime import websocket_router as router
+from speech_to_speech.LLM.chat import make_system_message
 from speech_to_speech.LLM.lm_output_processor import LMOutputProcessor
 from speech_to_speech.STT.base_stt_handler import BaseSTTHandler
 from speech_to_speech.VAD.vad_handler import VADHandler
@@ -116,6 +117,32 @@ def trace_tokens(handler):
     handler._stream_tokens = traced
 
 
+def install_interpreter_prompt(handler):
+    """Keep the local model in translation mode even for direct questions."""
+    original = handler._apply_instructions
+
+    def apply(chat, instructions, *args, **kwargs):
+        task, _, rules = (instructions or "").partition("\n")
+        if not (task.startswith("Translate this speech into ") and
+                rules.startswith("You are a simultaneous interpreter.\n")):
+            return original(chat, instructions, *args, **kwargs)
+
+        # The upstream voice and text templates both append assistant reply rules.
+        # Use the interpreter rules directly, including the live topic and glossary.
+        chat.add_item(make_system_message(rules))
+        # This is the per-generation Chat.copy(). Its list is private, but the
+        # messages are shared with the transcript, so only edit fresh copies.
+        for i, item in enumerate(chat.buffer):
+            if getattr(item, "role", None) != "user" or not item.content:
+                continue
+            if all(part.type == "input_text" for part in item.content):
+                speech = item.model_copy(deep=True)
+                speech.content[0].text = f"{task}\n{speech.content[0].text}"
+                chat.buffer[i] = speech
+
+    handler._apply_instructions = apply
+
+
 def install_on_unit(unit):
     service = unit.service
     sessions = {}
@@ -214,6 +241,8 @@ def install_on_unit(unit):
     service.response.finish_response = finish
     service._dispatch_pipeline_event = dispatch_with_captions
     for handler in unit.handlers:
+        if hasattr(handler, "_apply_instructions"):
+            install_interpreter_prompt(handler)
         if isinstance(handler, LMOutputProcessor):
             tap_sentences(handler)
         elif trace.ENABLED:

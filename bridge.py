@@ -206,7 +206,9 @@ def base_prompt(cfg):
     target = TARGETS[cfg["target"]]
     worked = "\n".join(f"Speaker: {heard}\nYou: {said}"
                        for heard, said in EXAMPLE[cfg["target"]])
-    return f"""You are a simultaneous interpreter.
+    # The local pipeline moves the first line onto each transcript for the model.
+    return f"""Translate this speech into {target}:
+You are a simultaneous interpreter.
 The speaker is talking in {SPOKEN[cfg["source"]]}. Translate each utterance into {target}.
 
 - Output ONLY the {target} translation of the current utterance. Omit labels and commentary.

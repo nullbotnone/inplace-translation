@@ -2,6 +2,30 @@ import AppKit
 import AVFoundation
 import SwiftUI
 import WebKit
+#if !DIRECT_DISTRIBUTION
+import StoreKit
+#endif
+
+enum DeveloperSupport: String, CaseIterable {
+    case github = "GitHub Sponsors"
+    case paypal = "PayPal"
+
+    var url: URL {
+        switch self {
+        case .github: return URL(string: "https://github.com/sponsors/Artlands")!
+        case .paypal: return URL(string: "https://www.paypal.com/paypalme/lijie0416")!
+        }
+    }
+
+    static func available(in storefront: String?) -> Bool {
+#if DIRECT_DISTRIBUTION
+        return true
+#else
+        // App Review Guideline 3.1.1(a). Never infer the store from the Mac's locale.
+        return storefront == "USA"
+#endif
+    }
+}
 
 // A titleless window still needs a key equivalent for Close Window and a drag surface.
 @MainActor
@@ -341,11 +365,38 @@ final class TranslationApp: NSObject, NSApplicationDelegate, NSWindowDelegate, W
         let help = NSMenu(title: "Help")
         help.addItem(withTitle: "Inplace Translation Guide", action: #selector(openHelp), keyEquivalent: "?").target = self
         help.addItem(withTitle: "Privacy Policy", action: #selector(openPrivacyPolicy), keyEquivalent: "").target = self
+        let support = help.addItem(withTitle: "Support Inplace Translation", action: nil, keyEquivalent: "")
+        let links = NSMenu(title: support.title)
+        for channel in DeveloperSupport.allCases {
+            let item = links.addItem(withTitle: channel.rawValue, action: #selector(openSupport(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = channel
+        }
+        support.submenu = links
+        support.isHidden = !DeveloperSupport.available(in: nil)
+#if !DIRECT_DISTRIBUTION
+        Task {
+            support.isHidden = !DeveloperSupport.available(in: await Storefront.current?.countryCode)
+            for await store in Storefront.updates {
+                support.isHidden = !DeveloperSupport.available(in: store.countryCode)
+            }
+        }
+#endif
         menu.addItem(withTitle: help.title, action: nil, keyEquivalent: "").submenu = help
 
         NSApp.mainMenu = menu
         NSApp.windowsMenu = windows
         NSApp.helpMenu = help
+    }
+
+    @objc private func openSupport(_ sender: NSMenuItem) {
+        guard let channel = sender.representedObject as? DeveloperSupport else { return }
+        Task {
+#if !DIRECT_DISTRIBUTION
+            guard DeveloperSupport.available(in: await Storefront.current?.countryCode) else { return }
+#endif
+            NSWorkspace.shared.open(channel.url)
+        }
     }
 
     private func makeIconView() -> NSImageView {

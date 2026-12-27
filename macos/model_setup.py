@@ -198,12 +198,12 @@ def language_data():
     # Prepare speech detection weights and NLTK language data without executing remote code.
     status("Checking speech detection and language data")
     import nltk
-    for group, name in (("tokenizers", "punkt_tab"), ("taggers", "averaged_perceptron_tagger_eng")):
-        try:
-            nltk.data.find(f"{group}/{name}")
-        except LookupError:
-            status(f"Downloading {name}")
-            nltk.download(name, quiet=True, raise_on_error=True)
+    name = "averaged_perceptron_tagger_eng"
+    try:
+        nltk.data.find(f"taggers/{name}")
+    except LookupError:
+        status(f"Downloading {name}")
+        nltk.download(name, quiet=True, raise_on_error=True)
     silero_vad_model()
 
 

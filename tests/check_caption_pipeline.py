@@ -6,7 +6,10 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import bridge
 from pipeline_captions import HANDSHAKE, CommittedCaption, install_on_unit
+from speech_to_speech.LLM.chat import Chat, make_assistant_message, make_user_message
+from speech_to_speech.LLM.language_model import LanguageModelHandler
 from speech_to_speech.api.openai_realtime.service import RealtimeService
 from speech_to_speech.pipeline.cancel_scope import CancelScope
 from speech_to_speech.pipeline.events import AssistantOutputEvent, SpeechStartedEvent, TranscriptionCompletedEvent
@@ -17,8 +20,32 @@ prompts = Queue()
 service = RealtimeService(text_prompt_queue=prompts, speculative_turns=SpeculativeTurnTracker())
 conn = service.register()
 session = SimpleNamespace(session_id=conn, pending_text_output_items=[])
-unit = SimpleNamespace(service=service, session=session, cancel_scope=CancelScope(), handlers=[])
+local = LanguageModelHandler.__new__(LanguageModelHandler)
+unit = SimpleNamespace(service=service, session=session, cancel_scope=CancelScope(), handlers=[local])
 install_on_unit(unit)
+
+# Test the messages consumed by the actual local chat template, including history.
+for source, target, question in [("en", "zh", "Who are you?"), ("zh", "en", "你是谁？")]:
+    history = Chat(2)
+    history.add_item(make_user_message("Hello" if source == "en" else "你好"))
+    history.add_item(make_assistant_message("你好" if target == "zh" else "Hello"))
+    history.add_item(make_user_message(question))
+    original = history.to_transformers_chat()
+    for audio in (True, False):
+        chat = history.copy()
+        rules = bridge.base_prompt(dict(source=source, target=target)) + "\n\nTopic: Batteries\ncell -> 电芯"
+        local._apply_instructions(chat, rules, [], None, wants_audio=audio)
+        messages = chat.to_transformers_chat()
+        task = f"Translate this speech into {bridge.TARGETS[target]}:\n"
+        assert messages[0]["content"] == rules.removeprefix(task)
+        assert messages[1]["content"] == task + original[0]["content"]
+        assert messages[2] == original[1]
+        assert messages[3]["content"] == task + question
+        assert history.to_transformers_chat() == original
+ordinary = Chat(2)
+local._apply_instructions(ordinary, "Unrelated session", [], None)
+assert "## Voice Rules" in ordinary.to_transformers_chat()[0]["content"]
+print("ok: interpreter-only prompts, question framing and unchanged transcript history")
 
 update = service.parse_client_event({"type": "session.update", "event_id": HANDSHAKE,
     "session": {"type": "realtime", "audio": {"input": {"turn_detection": {

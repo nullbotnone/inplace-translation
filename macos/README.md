@@ -20,6 +20,10 @@ nested binaries. For direct website distribution (Developer ID + Hardened Runtim
 signing and `.pkg` packaging, see [APP_STORE.md](APP_STORE.md) and
 [package_mas.sh](package_mas.sh).
 
+To reproduce build 4, pass `--version 1.0.1 --build-number 4` to the direct
+packaging script or `--version 1.0 --build-number 4` to the App Store script.
+The direct app compares its version with the latest GitHub release tag.
+
 Copy just that bundle to the destination Mac. The build prints the minimum macOS
 version required by its native libraries. This build requires macOS 27.0 or newer.
 
@@ -30,9 +34,17 @@ Whisper, Qwen3 4B, and all English and Mandarin Kokoro voices (about 4 GB).
 download when selected. To return to setup, choose **Translation → Choose Models
 on Next Launch** and reopen the app.
 
-The sandboxed app stores downloaded models, NLTK data, Silero VAD, and English
+Both translation backends in the Mac bundle split sentences locally using
+spaCy's MIT-licensed rule-based sentencizer. They do not download or load
+NLTK's pretrained Punkt models. The sandboxed app stores downloaded models,
+the NLTK English tagger, Silero VAD, and English
 pronunciation data inside its own container. Use **Translation → Clear Downloaded
 Models…** to remove them, and check **Translation → Show Log** if a download fails.
+
+**Help → Support Inplace Translation** opens GitHub Sponsors or PayPal in the
+default browser. Contributions are optional and do not unlock app features.
+The menu is available in direct builds and on the U.S. Mac App Store storefront.
+App Store builds hide it when StoreKit cannot determine the storefront.
 
 ## Test
 
