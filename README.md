@@ -18,6 +18,11 @@ or take a direct feed from the venue's mixer. Plug the Mac into power for long s
 
 ## Install the Mac app
 
+**[Version 1.0.1](https://github.com/nullbotnone/inplace-translation/releases/tag/v1.0.1)**
+fixes a problem where the interpreter sometimes answered a question instead of
+translating it. It also uses spaCy's built-in sentence rules, so setup no longer
+needs a separate NLTK `punkt_tab` download.
+
 Download [**InplaceTranslation.dmg**](https://github.com/nullbotnone/inplace-translation/releases/latest/download/InplaceTranslation.dmg)
 from the [project website](https://slashai.app/inplace-translation/) or
 [GitHub Releases](https://github.com/nullbotnone/inplace-translation/releases) (signed and
@@ -47,6 +52,10 @@ version opens the App Store to install updates.
 
 To build the app from this repository, see the [Mac build instructions](macos/README.md).
 The [technical guide](TECHNICAL_GUIDE.md) covers the Terminal and launchd options.
+
+To support development, choose **Help → Support Inplace Translation** where available,
+or visit [GitHub Sponsors](https://github.com/sponsors/Artlands) or
+[PayPal](https://www.paypal.com/paypalme/lijie0416).
 
 ## Start a session
 
